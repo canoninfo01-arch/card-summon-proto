@@ -1,0 +1,88 @@
+name: Test and build Web
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip
+          mv Godot_v4.6.3-stable_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+      - name: Download export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/4.6.3.stable
+          wget -q "https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_export_templates.tpz" -O templates.tpz
+          unzip -q templates.tpz -d templates_extracted
+          mv templates_extracted/templates/* ~/.local/share/godot/export_templates/4.6.3.stable/
+
+      - name: Install Japanese font
+        run: |
+          sudo apt-get install -y fonts-ipafont-gothic
+          mkdir -p fonts
+          cp "$(find /usr/share/fonts -name "ipag.ttf" | head -1)" fonts/jp_font.ttf
+
+      - name: Import
+        run: godot --headless --import --quit || true
+
+      # GitHub Actions のビルド成功だけでは型推論エラーを見逃す（SIGIL の教訓）ので、
+      # 実際にシーンを読み込んで 1ゲーム回すテストを通す
+      - name: Smoke test
+        run: |
+          set -o pipefail
+          godot --headless --script res://tests/smoke_test.gd 2>&1 | tee test.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" test.log; then
+            echo "スクリプトエラーあり"; exit 1
+          fi
+
+      - name: Export Web
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Web" build/index.html
+          ls -la build
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: card-summon-web
+          path: build
+          retention-days: 14
+
+      - name: Upload Pages artifact
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

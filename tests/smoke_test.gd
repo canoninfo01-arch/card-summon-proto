@@ -1,0 +1,51 @@
+extends SceneTree
+# ヘッドレスで「選ぶ→描く→バトル」を最後まで回すスモークテスト。
+# 実行：godot --headless --path . --script res://tests/smoke_test.gd
+# 失敗したら終了コード 1。
+
+const Shapes = preload("res://scripts/Shapes.gd")
+
+
+func _initialize() -> void:
+	var ok: bool = true
+
+	# 1. 採点：お手本どおりは高く、落書きは低く出るか
+	var guide: PackedVector2Array = Shapes.sample(Shapes.polyline("square"), 0.07)
+	var perfect: Dictionary = Shapes.score(guide, guide, 0.19)
+	var scribble := PackedVector2Array()
+	for i in 200:
+		scribble.append(Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)))
+	var bad: Dictionary = Shapes.score(scribble, guide, 0.19)
+	print("score perfect=%.2f scribble=%.2f" % [float(perfect["quality"]), float(bad["quality"])])
+	if float(perfect["quality"]) < 0.95 or float(bad["quality"]) > 0.6:
+		push_error("採点がおかしい")
+		ok = false
+
+	# 2. 1ゲームを最後まで回す（正確さを変えながら）
+	var scene: PackedScene = load("res://scenes/Main.tscn")
+	if scene == null:
+		push_error("Main.tscn を読めない")
+		quit(1)
+		return
+	var main: Node = scene.instantiate()
+	root.add_child(main)
+	var games: int = 0
+	var steps: int = 0
+	var draws: int = 0
+	while steps < 60000 and games < 3:
+		var phase: String = main.get("phase")
+		if phase == "end":
+			print("GAME %d: wave=%d base_hp=%d allies=%d" % [games, int(main.get("wave")), int(main.get("base_hp")), (main.get("allies") as Array).size()])
+			games += 1
+			main.call("_new_game")
+			continue
+		if phase == "deal":
+			main.call("debug_auto_draw", draws % 3, 4.0 + float(draws % 5) * 5.0, 3 + draws % 3)
+			draws += 1
+		main.call("_process", 1.0 / 30.0)
+		steps += 1
+	print("draws=%d steps=%d games=%d" % [draws, steps, games])
+	if games < 3:
+		push_error("ゲームが最後まで進まなかった")
+		ok = false
+	quit(0 if ok else 1)
