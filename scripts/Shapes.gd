@@ -39,7 +39,8 @@ static func sample(poly: PackedVector2Array, step: float) -> PackedVector2Array:
 
 # coverage：お手本の点のうち、なぞった線の近くにある割合（描き切れたか）
 # precision：なぞった点のうち、お手本の近くにある割合（はみ出していないか）
-# quality：両方の掛け算。これが「正確さ」
+# quality：coverage × precision²。これが「正確さ」
+#   precision を2乗するのは、図形の内側をぐちゃぐちゃに塗る落書きが 6割近く取れてしまったため（2026-12-09 テストで判明）
 static func score(trace: PackedVector2Array, guide: PackedVector2Array, tol: float) -> Dictionary:
 	if trace.size() < 4 or guide.is_empty():
 		return {"coverage": 0.0, "precision": 0.0, "quality": 0.0}
@@ -57,4 +58,4 @@ static func score(trace: PackedVector2Array, guide: PackedVector2Array, tol: flo
 				break
 	var cov: float = float(covered) / float(guide.size())
 	var pre: float = float(near) / float(trace.size())
-	return {"coverage": cov, "precision": pre, "quality": cov * pre}
+	return {"coverage": cov, "precision": pre, "quality": cov * pre * pre}
