@@ -534,6 +534,8 @@ func step_battle(delta: float) -> void:
 		_update_unit(e, allies, delta, false)
 	_separate(allies)
 	_separate(enemies)
+	_clamp_x(allies)
+	_clamp_x(enemies)
 	telemetry.check_bounds(allies, W, H, wave)
 	telemetry.check_bounds(enemies, W, H, wave)
 	for e in enemies:
@@ -588,9 +590,13 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 			continue
 		var fp: Vector2 = f["pos"]
 		var d: float = pos.distance_to(fp)
+		# 仲間は「縦に aggro 以内まで来た敵」なら横にどれだけ離れていても向かう。
+		# 以前は直線距離で判定していたので、画面の端の仲間から反対側の端を通る敵が範囲外になり、
+		# 敵が陣地に迫っていても動かなかった（2026-12-09 の自動プレイで 22件、うち 15件が左右の端）
+		var near: float = absf(fp.y - pos.y) if is_ally else d
 		if not is_ally and bool(f["taunt"]):
 			d -= 70.0  # 守護者は狙われやすい
-		if d < best_d and d < aggro:
+		if d < best_d and near < aggro:
 			best_d = d
 			best = f
 	return best
@@ -639,6 +645,14 @@ func _separate(units: Array) -> void:
 				var push: Vector2 = dir * (min_d - d) * 0.5
 				a["pos"] = pa - push
 				b["pos"] = pb + push
+
+
+# 押し合いで画面の横から出ないようにする（2026-12-09 の自動プレイで 4件、画面外に押し出されていた）
+func _clamp_x(units: Array) -> void:
+	for u in units:
+		var p: Vector2 = u["pos"]
+		var r: float = u["radius"]
+		u["pos"] = Vector2(clampf(p.x, r, W - r), p.y)
 
 
 func _update_effects(delta: float) -> void:
