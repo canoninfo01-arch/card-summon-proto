@@ -590,10 +590,13 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 			continue
 		var fp: Vector2 = f["pos"]
 		var d: float = pos.distance_to(fp)
-		# 仲間は「縦に aggro 以内まで来た敵」なら横にどれだけ離れていても向かう。
-		# 以前は直線距離で判定していたので、画面の端の仲間から反対側の端を通る敵が範囲外になり、
-		# 敵が陣地に迫っていても動かなかった（2026-12-09 の自動プレイで 22件、うち 15件が左右の端）
-		var near: float = absf(fp.y - pos.y) if is_ally else d
+		# 仲間は「持ち場から縦に aggro 以内まで来た敵」なら、横にどれだけ離れていても、自分が今どこにいても向かう。
+		# 以前は今いる位置からの直線距離で判定していたので、
+		#   ・画面の端の仲間から、反対側の端を通る敵が範囲外になる（2026-12-09 の自動プレイで 22件、うち 15件が左右の端）
+		#   ・上の方まで敵を追った前衛から、陣地に迫る敵が範囲外になり、素通りして持ち場へ歩いて戻る
+		# ことで、敵が陣地に迫っていても向かわなかった
+		var home: Vector2 = u["home"]
+		var near: float = absf(fp.y - home.y) if is_ally else d
 		if not is_ally and bool(f["taunt"]):
 			d -= 70.0  # 守護者は狙われやすい
 		if d < best_d and near < aggro:
