@@ -7,6 +7,7 @@ extends SceneTree
 #   --out    : 書き出し先（プロジェクトからの相対パスか絶対パス）
 #   --seed   : 乱数の種の起点（同じ値なら同じ結果になる）
 #   --strategies : 回す選び方をカンマ区切りで絞る（例：--strategies=random）
+#   --skills : 回す腕前をカンマ区切りで絞る（例：--skills=普通,下手）
 #
 # ボットは「腕前」と「カードの選び方」の組み合わせ。
 #   腕前：なぞった線のぶれ（px）と、7秒で描ける回数。人の記録が集まったら、それに合わせて直す
@@ -64,7 +65,10 @@ func _process(_delta: float) -> bool:
 	var t0: int = Time.get_ticks_msec()
 	var n: int = 0
 	var stuck_games: int = 0
-	for skill in SKILLS:
+	var skills: Array = SKILLS.keys()
+	if args.has("skills"):
+		skills = Array(String(args["skills"]).split(","))
+	for skill in skills:
 		for strat in strategies:
 			for i in games:
 				var s: int = seed0 * 100000 + n

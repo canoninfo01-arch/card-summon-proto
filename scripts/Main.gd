@@ -22,15 +22,15 @@ const PERFECT_Q := 0.85
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
-		"color": Color(0.45, 0.7, 1.0), "hp": 220.0, "atk": 6.0, "range": 6.0, "speed": 45.0, "cd": 1.0, "splash": 0.0, "taunt": true, "radius": 13.0, "row": "front"},
+		"color": Color(0.45, 0.7, 1.0), "hp": 300.0, "atk": 10.0, "range": 6.0, "speed": 45.0, "cd": 1.0, "splash": 0.0, "taunt": true, "radius": 13.0, "row": "front"},
 	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n一体に大ダメージ", "diff": "易しい",
-		"color": Color(1.0, 0.6, 0.3), "hp": 90.0, "atk": 30.0, "range": 6.0, "speed": 75.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
+		"color": Color(1.0, 0.6, 0.3), "hp": 110.0, "atk": 30.0, "range": 6.0, "speed": 75.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
 	"mage": {"name": "魔導士", "letter": "魔", "shape": "circle", "shape_name": "円", "desc": "遠距離・範囲\n群れに強い", "diff": "易しい",
 		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 14.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"archer": {"name": "弓兵", "letter": "弓", "shape": "bolt", "shape_name": "稲妻", "desc": "遠距離・単体\n射手に強い", "diff": "ふつう",
 		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 16.0, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "何でも強い\n数は出にくい", "diff": "難しい",
-		"color": Color(1.0, 0.85, 0.2), "hp": 320.0, "atk": 38.0, "range": 120.0, "speed": 50.0, "cd": 1.1, "splash": 45.0, "taunt": false, "radius": 17.0, "row": "mid"},
+		"color": Color(1.0, 0.85, 0.2), "hp": 200.0, "atk": 22.0, "range": 120.0, "speed": 50.0, "cd": 1.3, "splash": 35.0, "taunt": false, "radius": 17.0, "row": "mid"},
 }
 
 const ENEMIES := {
