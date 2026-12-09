@@ -1,0 +1,146 @@
+extends SceneTree
+# 自動プレイ（シミュレーション）。ボットにゲームを何百回も遊ばせ、1ゲーム1行の記録（JSON Lines）を書き出す。
+# 集計は tools/report.py。
+#
+# 実行：godot --headless --path . --script res://tools/sim.gd -- --games=20 --out=sim_out/games.jsonl
+#   --games  : ボットの組み合わせ（腕前 × カードの選び方）ごとに何ゲーム回すか
+#   --out    : 書き出し先（プロジェクトからの相対パスか絶対パス）
+#   --seed   : 乱数の種の起点（同じ値なら同じ結果になる）
+#   --strategies : 回す選び方をカンマ区切りで絞る（例：--strategies=random）
+#
+# ボットは「腕前」と「カードの選び方」の組み合わせ。
+#   腕前：なぞった線のぶれ（px）と、7秒で描ける回数。人の記録が集まったら、それに合わせて直す
+#   選び方：random（ランダム）/ counter（次の敵に合わせる）/ only_<カード>（そのカードがあれば必ず選ぶ）
+
+# 人の描き損じに近いぶれ方：図形全体のずれ（offset px）・大きさの違い（scale 比）・ゆるい波打ち（wave px）・細かい震え（jitter px）
+# 値は描くたびにこの範囲からランダムに選ぶ。数字は仮。人の記録（正確さの分布）が集まったら合わせ直す
+const SKILLS := {
+	"上手い": {"offset": 14.0, "scale": 0.12, "wave": 12.0, "jitter": 3.0, "laps": [5, 6]},
+	"普通": {"offset": 22.0, "scale": 0.2, "wave": 18.0, "jitter": 5.0, "laps": [3, 5]},
+	"下手": {"offset": 32.0, "scale": 0.3, "wave": 26.0, "jitter": 7.0, "laps": [2, 4]},
+}
+# カードの説明文どおりに「次の敵に合うもの」を選ぶ優先順
+const COUNTER := {
+	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
+	"tank": ["striker", "dragon", "archer", "guardian", "mage"],
+	"shooter": ["archer", "dragon", "mage", "striker", "guardian"],
+	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
+}
+
+const MAX_STEPS := 40000  # 1ゲームの上限（30fps で約22分）。超えたら「終わらないゲーム」として記録する
+
+var main: Node
+var started: bool = false
+var rng := RandomNumberGenerator.new()
+
+
+func _process(_delta: float) -> bool:
+	if started:
+		return false
+	started = true
+	var args: Dictionary = _parse_args()
+	var games: int = int(args.get("games", "20"))
+	var out_path: String = String(args.get("out", "sim_out/games.jsonl"))
+	var seed0: int = int(args.get("seed", "1"))
+	if not out_path.is_absolute_path():
+		out_path = ProjectSettings.globalize_path("res://" + out_path)
+	DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+	var f := FileAccess.open(out_path, FileAccess.WRITE)
+	if f == null:
+		push_error("書き出せない: " + out_path)
+		quit(1)
+		return false
+
+	main = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	main.set("sim_mode", true)
+
+	var strategies: Array = ["random", "counter"]
+	for card in ["guardian", "striker", "mage", "archer", "dragon"]:
+		strategies.append("only_" + card)
+	if args.has("strategies"):
+		strategies = Array(String(args["strategies"]).split(","))
+
+	var t0: int = Time.get_ticks_msec()
+	var n: int = 0
+	var stuck_games: int = 0
+	for skill in SKILLS:
+		for strat in strategies:
+			for i in games:
+				var s: int = seed0 * 100000 + n
+				var rec: Dictionary = _play(skill, strat, s)
+				f.store_line(JSON.stringify(rec))
+				if (rec["anomalies"] as Array).size() > 0:
+					stuck_games += 1
+				n += 1
+	f.close()
+	print("sim: %d ゲーム / %.1f 秒 / 異常のあったゲーム %d → %s" % [n, float(Time.get_ticks_msec() - t0) / 1000.0, stuck_games, out_path])
+	quit(0)
+	return false
+
+
+func _play(skill: String, strat: String, s: int) -> Dictionary:
+	seed(s)
+	rng.seed = s
+	main.get("rng").seed = s + 7
+	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "seed": s})
+	main.call("_new_game")
+	var sk: Dictionary = SKILLS[skill]
+	var steps: int = 0
+	while String(main.get("phase")) != "end":
+		if steps >= MAX_STEPS:
+			var rec: Dictionary = main.get("telemetry").call("finish", "timeout", int(main.get("wave")), int(main.get("base_hp")), [])
+			(rec["anomalies"] as Array).append({"type": "timeout", "wave": int(main.get("wave"))})
+			return rec
+		if String(main.get("phase")) == "deal":
+			var idx: int = _choose(main.get("hand"), String(main.get("next_wave_type")), strat)
+			var laps: Array = sk["laps"]
+			main.call("_on_card_pressed", idx)
+			for k in rng.randi_range(int(laps[0]), int(laps[1])):
+				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk))
+			main.call("_end_draw")
+		main.call("_process", 1.0 / 30.0)
+		steps += 1
+	return main.get("last_record")
+
+
+# お手本の点列から、人が描いたような線を作る
+func _human_trace(guide: PackedVector2Array, center: Vector2, sk: Dictionary) -> PackedVector2Array:
+	var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(sk["offset"])
+	var sc: float = 1.0 + rng.randf_range(-1.0, 1.0) * float(sk["scale"])
+	var amp: float = rng.randf() * float(sk["wave"])
+	var freq: float = rng.randf_range(2.0, 5.0)
+	var phase: float = rng.randf() * TAU
+	var jit: float = sk["jitter"]
+	var n: int = guide.size()
+	var out := PackedVector2Array()
+	for i in n:
+		var g: Vector2 = guide[i]
+		var p: Vector2 = center + (g - center) * sc + off
+		var a: float = TAU * freq * float(i) / float(n) + phase
+		p += Vector2(sin(a), cos(a * 1.3)) * amp
+		p += Vector2(rng.randf_range(-jit, jit), rng.randf_range(-jit, jit))
+		out.append(p)
+	return out
+
+
+func _choose(hand: Array, wave_type: String, strat: String) -> int:
+	if strat == "counter":
+		for card in COUNTER[wave_type]:
+			var i: int = hand.find(card)
+			if i != -1:
+				return i
+	elif strat.begins_with("only_"):
+		var i: int = hand.find(strat.substr(5))
+		if i != -1:
+			return i
+	return rng.randi_range(0, hand.size() - 1)
+
+
+func _parse_args() -> Dictionary:
+	var d: Dictionary = {}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and a.contains("="):
+			var kv: PackedStringArray = a.substr(2).split("=", true, 1)
+			d[kv[0]] = kv[1]
+	return d

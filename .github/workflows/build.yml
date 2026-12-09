@@ -53,6 +53,20 @@ jobs:
             echo "スクリプトエラーあり"; exit 1
           fi
 
+      # ボットに数十ゲーム遊ばせて、カードの強さ・相性・おかしな動きをレポートにする（結果を見るだけで、失敗にはしない）
+      - name: Simulate
+        run: |
+          godot --headless --script res://tools/sim.gd -- --games=5 --out=sim_out/games.jsonl 2>&1 | grep -E "sim:|ERROR" || true
+          python3 tools/report.py sim_out/games.jsonl -o sim_out/report.md
+          cat sim_out/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload simulation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-report
+          path: sim_out
+          retention-days: 30
+
       - name: Export Web
         run: |
           mkdir -p build

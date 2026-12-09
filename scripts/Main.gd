@@ -4,6 +4,7 @@ extends Node2D
 # 流れ：次の敵の予告 → 3枚配る → 1枚選ぶ → 制限時間内に何度も描く（速さ→数／正確さ→強さ）→ オートバトル
 
 const Shapes = preload("res://scripts/Shapes.gd")
+const Telemetry = preload("res://scripts/Telemetry.gd")
 
 const W := 390.0
 const H := 844.0
@@ -71,6 +72,12 @@ var tracing: bool = false
 var lap_q: Array = []
 var rng := RandomNumberGenerator.new()
 var font: Font
+# 記録係。1ゲームの記録は telemetry.data、終わったら last_record に入る
+var telemetry := Telemetry.new()
+var last_record: Dictionary = {}
+# 自動プレイ（tools/sim.gd）のときは画面用の演出を省く
+var sim_mode: bool = false
+var sim_meta: Dictionary = {}
 
 var ui_root: Control
 var top_label: Label
@@ -79,6 +86,7 @@ var msg_label: Label
 var timer_label: Label
 var count_label: Label
 var retry_button: Button
+var copy_button: Button
 var card_buttons: Array[Button] = []
 
 
@@ -135,6 +143,15 @@ func _build_ui() -> void:
 	retry_button.pressed.connect(_new_game)
 	ui_root.add_child(retry_button)
 
+	# 遊んだ記録を JSON でクリップボードに写す（人のプレイも自動プレイと同じ集計にかけるため）
+	copy_button = Button.new()
+	copy_button.text = "記録をコピー"
+	copy_button.position = Vector2(115, 410)
+	copy_button.size = Vector2(160, 48)
+	copy_button.add_theme_font_size_override("font_size", 18)
+	copy_button.pressed.connect(_on_copy_pressed)
+	ui_root.add_child(copy_button)
+
 
 func _make_label(pos: Vector2, sz: Vector2, fsize: int, align: HorizontalAlignment) -> Label:
 	var l := Label.new()
@@ -157,6 +174,8 @@ func _set_cards_visible(v: bool) -> void:
 
 
 func _popup(text: String, col: Color) -> void:
+	if sim_mode:
+		return
 	var l := _make_label(Vector2(10, 470), Vector2(370, 40), 20, HORIZONTAL_ALIGNMENT_CENTER)
 	l.text = text
 	l.add_theme_color_override("font_color", col)
@@ -186,7 +205,11 @@ func _new_game() -> void:
 	draw_pile = DECK.duplicate()
 	draw_pile.shuffle()
 	retry_button.visible = false
+	copy_button.visible = false
 	msg_label.text = ""
+	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true)}
+	meta.merge(sim_meta, true)
+	telemetry.start_game(meta)
 	_next_wave()
 
 
@@ -219,6 +242,7 @@ func _deal() -> void:
 		card_buttons[i].text = "%s\n\n%s\n\n%s\n\n描く：%s\n（%s）" % [c["name"], c["letter"], c["desc"], c["shape_name"], c["diff"]]
 		card_buttons[i].add_theme_color_override("font_color", c["color"])
 	_set_cards_visible(true)
+	telemetry.wave_dealt(wave, next_wave_type, hand)
 	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
 	msg_label.text = "カードを1枚選ぶ"
 
@@ -227,6 +251,7 @@ func _on_card_pressed(i: int) -> void:
 	if phase != "deal":
 		return
 	chosen = hand[i]
+	telemetry.card_chosen(chosen)
 	_start_draw()
 
 
@@ -286,9 +311,11 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	var r: Dictionary = Shapes.score(t, guide_pts, TOL)
 	var cov: float = r["coverage"]
 	if cov < MIN_COVERAGE:
+		telemetry.lap_missed(cov)
 		_popup("描き切れていない…（%d%%）" % int(cov * 100.0), Color(0.7, 0.7, 0.7))
 		return
 	var q: float = r["quality"]
+	telemetry.lap(q, cov, float(r["precision"]))
 	lap_q.append(q)
 	var u: Dictionary = _make_ally(chosen, q)
 	pending.append(u)
@@ -334,6 +361,8 @@ func _start_battle() -> void:
 	preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
+	telemetry.reset_streaks()
+	telemetry.battle_started(allies.size())
 
 
 func _build_wave(kind: String, n: int) -> Array:
@@ -369,6 +398,7 @@ func _wave_cleared() -> void:
 		var hp: float = u["hp"]
 		u["hp"] = minf(mx, hp + (mx - hp) * 0.5)
 	_arrange_homes()
+	telemetry.wave_finished(true, allies.size())
 	phase = "cleared"
 	phase_wait = 1.4
 	msg_label.text = "ウェーブ %d 突破！" % wave
@@ -376,6 +406,12 @@ func _wave_cleared() -> void:
 
 func _game_over(win: bool) -> void:
 	phase = "end"
+	if not win:
+		telemetry.wave_finished(false, allies.size())
+	var alive_ids: Array = []
+	for u in allies:
+		alive_ids.append(u["id"])
+	last_record = telemetry.finish("win" if win else "lose", wave, base_hp, alive_ids)
 	_set_cards_visible(false)
 	timer_label.text = ""
 	count_label.text = ""
@@ -385,6 +421,13 @@ func _game_over(win: bool) -> void:
 	else:
 		msg_label.text = "陣地が落ちた…\nウェーブ %d で敗北" % wave
 	retry_button.visible = true
+	copy_button.visible = not sim_mode
+
+
+func _on_copy_pressed() -> void:
+	DisplayServer.clipboard_set(JSON.stringify(last_record))
+	copy_button.text = "コピーした"
+	get_tree().create_timer(1.5).timeout.connect(func() -> void: copy_button.text = "記録をコピー")
 
 
 # ---------------------------------------------------------------- ユニット
@@ -397,26 +440,30 @@ func _make_ally(role: String, q: float) -> Dictionary:
 	if q < FAIL_Q:
 		col = col.darkened(0.45)
 	var hp: float = float(c["hp"]) * m
-	return {
+	var u: Dictionary = {
 		"side": 0, "role": role, "letter": c["letter"], "color": col, "q": q,
 		"pos": Vector2(rng.randf_range(150.0, 240.0), BASE_Y - 20.0), "home": Vector2(W / 2.0, 650.0),
 		"hp": hp, "max_hp": hp, "atk": float(c["atk"]) * m,
 		"range": c["range"], "speed": c["speed"], "cd": 0.0, "cd_max": c["cd"], "splash": c["splash"],
 		"taunt": c["taunt"], "radius": float(c["radius"]) * (0.85 + 0.3 * q), "row": c["row"], "flash": 0.0, "base_dmg": 0,
 	}
+	telemetry.new_unit(u, wave)
+	return u
 
 
 func _make_enemy(kind: String) -> Dictionary:
 	var e: Dictionary = ENEMIES[kind]
 	var mult: float = 1.0 + 0.2 * float(wave - 1)
 	var hp: float = float(e["hp"]) * mult
-	return {
+	var u: Dictionary = {
 		"side": 1, "role": kind, "letter": e["letter"], "color": e["color"], "q": 1.0,
 		"pos": Vector2(rng.randf_range(30.0, W - 30.0), 100.0), "home": Vector2.ZERO,
 		"hp": hp, "max_hp": hp, "atk": float(e["atk"]) * mult,
 		"range": e["range"], "speed": e["speed"], "cd": 0.0, "cd_max": e["cd"], "splash": e["splash"],
 		"taunt": false, "radius": e["radius"], "row": "", "flash": 0.0, "base_dmg": e["base_dmg"],
 	}
+	telemetry.new_unit(u, wave)
+	return u
 
 
 func _arrange_homes() -> void:
@@ -461,9 +508,11 @@ func _process(delta: float) -> void:
 				var p: Vector2 = u["pos"]
 				var home: Vector2 = u["home"]
 				u["pos"] = p.move_toward(home, float(u["speed"]) * delta)
+	telemetry.tick(delta)
 	_update_effects(delta)
 	_update_top()
-	queue_redraw()
+	if not sim_mode:
+		queue_redraw()
 
 
 func step_battle(delta: float) -> void:
@@ -472,15 +521,25 @@ func step_battle(delta: float) -> void:
 		var kind: String = spawn_queue.pop_front()
 		enemies.append(_make_enemy(kind))
 		spawn_timer = 0.45
+	var danger: bool = false
+	for e in enemies:
+		var ep: Vector2 = e["pos"]
+		if float(e["hp"]) > 0.0 and ep.y >= Telemetry.DANGER_Y:
+			danger = true
+			break
 	for u in allies:
-		_update_unit(u, enemies, delta, true)
+		var state: String = _update_unit(u, enemies, delta, true)
+		telemetry.ally_state(u, state, danger, delta, wave, enemies)
 	for e in enemies:
 		_update_unit(e, allies, delta, false)
 	_separate(allies)
 	_separate(enemies)
+	telemetry.check_bounds(allies, W, H, wave)
+	telemetry.check_bounds(enemies, W, H, wave)
 	for e in enemies:
 		var p: Vector2 = e["pos"]
 		if p.y >= BASE_Y and float(e["hp"]) > 0.0:
+			telemetry.leak(e, allies, wave)
 			base_hp -= int(e["base_dmg"])
 			e["hp"] = 0.0
 			effects.append({"type": "burst", "pos": p, "ttl": 0.4, "max": 0.4, "color": Color(1.0, 0.3, 0.2)})
@@ -494,9 +553,10 @@ func step_battle(delta: float) -> void:
 		_wave_cleared()
 
 
-func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> void:
+# 戻り値はこの瞬間の様子："move"（動いた）/ "attack"（攻撃した）/ "wait"（射程内で次の攻撃待ち）/ "idle"（狙う相手がいない）
+func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> String:
 	if float(u["hp"]) <= 0.0:
-		return
+		return "dead"
 	u["cd"] = float(u["cd"]) - delta
 	u["flash"] = maxf(float(u["flash"]) - delta, 0.0)
 	var pos: Vector2 = u["pos"]
@@ -505,14 +565,17 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> vo
 	if target.is_empty():
 		var dest: Vector2 = u["home"] if is_ally else Vector2(pos.x, BASE_Y + 30.0)
 		u["pos"] = pos.move_toward(dest, speed * delta)
-		return
+		return "idle"
 	var tpos: Vector2 = target["pos"]
 	var reach: float = float(u["range"]) + float(u["radius"]) + float(target["radius"])
 	if pos.distance_to(tpos) > reach:
 		u["pos"] = pos.move_toward(tpos, speed * delta)
+		return "move"
 	elif float(u["cd"]) <= 0.0:
 		u["cd"] = u["cd_max"]
 		_attack(u, target, foes)
+		return "attack"
+	return "wait"
 
 
 func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
@@ -545,16 +608,18 @@ func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:
 		for f in foes:
 			var fp: Vector2 = f["pos"]
 			if fp.distance_to(tpos) <= splash:
-				_damage(f, dmg)
+				_damage(u, f, dmg)
 	else:
-		_damage(target, dmg)
+		_damage(u, target, dmg)
 
 
-func _damage(f: Dictionary, dmg: float) -> void:
+func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 	if float(f["hp"]) <= 0.0:
 		return
+	var dealt: float = minf(dmg, float(f["hp"]))
 	f["hp"] = float(f["hp"]) - dmg
 	f["flash"] = 0.1
+	telemetry.damage(src, f, dealt, float(f["hp"]) <= 0.0, wave)
 	if float(f["hp"]) <= 0.0:
 		effects.append({"type": "burst", "pos": f["pos"], "ttl": 0.35, "max": 0.35, "color": f["color"]})
 

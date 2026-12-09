@@ -2,3 +2,5 @@
 build/
 fonts/
 *.tmp
+sim_out/
+*.uid
