@@ -19,6 +19,9 @@ const TOL := 22.0
 const MIN_COVERAGE := 0.6
 const FAIL_Q := 0.5
 const PERFECT_Q := 0.85
+# 遊んだ記録の送り先（Google スプレッドシートの Apps Script ウェブアプリの URL）。空なら送らない。
+# Web 版で遊んだときだけ送る。URL に ?tester=名前 を付けて遊ぶと、記録にその名前が入る
+const RECORD_URL := ""
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
@@ -87,6 +90,8 @@ var timer_label: Label
 var count_label: Label
 var retry_button: Button
 var copy_button: Button
+var sender: HTTPRequest
+var tester: String = ""
 var card_buttons: Array[Button] = []
 
 
@@ -94,6 +99,7 @@ func _ready() -> void:
 	rng.randomize()
 	_load_font()
 	_build_ui()
+	_setup_sender()
 	_new_game()
 
 
@@ -208,6 +214,8 @@ func _new_game() -> void:
 	copy_button.visible = false
 	msg_label.text = ""
 	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true)}
+	if tester != "":
+		meta["tester"] = tester
 	meta.merge(sim_meta, true)
 	telemetry.start_game(meta)
 	_next_wave()
@@ -422,6 +430,25 @@ func _game_over(win: bool) -> void:
 		msg_label.text = "陣地が落ちた…\nウェーブ %d で敗北" % wave
 	retry_button.visible = true
 	copy_button.visible = not sim_mode
+	_send_record()
+
+
+func _setup_sender() -> void:
+	sender = HTTPRequest.new()
+	sender.timeout = 15.0
+	add_child(sender)
+	if OS.has_feature("web"):
+		var t: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('tester') || ''", true)
+		tester = String(t).strip_edges().left(30)
+
+
+# 1ゲーム分の記録をスプレッドシートへ送る。届かなくてもゲームは止めない（「記録をコピー」で手で送れる）
+func _send_record() -> void:
+	if sim_mode or RECORD_URL == "" or not OS.has_feature("web") or last_record.is_empty():
+		return
+	sender.cancel_request()
+	# text/plain にしているのは、ブラウザの事前確認（CORS preflight）なしで送るため
+	sender.request(RECORD_URL, ["Content-Type: text/plain;charset=utf-8"], HTTPClient.METHOD_POST, JSON.stringify(last_record))
 
 
 func _on_copy_pressed() -> void:
