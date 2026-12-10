@@ -14,12 +14,23 @@ extends SceneTree
 #   選び方：random（ランダム）/ counter（次の敵に合わせる）/ only_<カード>（そのカードがあれば必ず選ぶ）
 
 # 人の描き損じに近いぶれ方：図形全体のずれ（offset px）・大きさの違い（scale 比）・ゆるい波打ち（wave px）・細かい震え（jitter px）
-# 値は描くたびにこの範囲からランダムに選ぶ。数字は仮。人の記録（正確さの分布）が集まったら合わせ直す
+# 値は描くたびにこの範囲からランダムに選ぶ。
+# 「普通」は人の記録（2026-12-09、正確さ平均 92%・1回の描画で 3〜5回）に合わせた。上手い・下手はその上下に置いた仮の値
 const SKILLS := {
-	"上手い": {"offset": 14.0, "scale": 0.12, "wave": 12.0, "jitter": 3.0, "laps": [5, 6]},
-	"普通": {"offset": 22.0, "scale": 0.2, "wave": 18.0, "jitter": 5.0, "laps": [3, 5]},
-	"下手": {"offset": 32.0, "scale": 0.3, "wave": 26.0, "jitter": 7.0, "laps": [2, 4]},
+	"上手い": {"offset": 8.0, "scale": 0.07, "wave": 8.0, "jitter": 2.0, "laps": [5, 6]},
+	"普通": {"offset": 15.0, "scale": 0.13, "wave": 13.0, "jitter": 3.0, "laps": [3, 5]},
+	"下手": {"offset": 20.0, "scale": 0.17, "wave": 16.0, "jitter": 4.0, "laps": [2, 4]},
 }
+# 図形ごとの描きにくさ（ぶれの倍率と、7秒で描ける回数の増減）。
+# 人の記録（2026-12-09、1ゲーム）では星だけ正確さ 84%（他は 91〜99%）で、1回あたり約1.4秒（稲妻は約1.0秒）かかっていた
+const SHAPE_DIFF := {
+	"guardian": {"err": 1.0, "laps": 0},
+	"striker": {"err": 1.0, "laps": 0},
+	"mage": {"err": 1.0, "laps": 0},
+	"archer": {"err": 1.0, "laps": 0},
+	"dragon": {"err": 1.7, "laps": -1},
+}
+
 # カードの説明文どおりに「次の敵に合うもの」を選ぶ優先順
 const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
@@ -100,8 +111,10 @@ func _play(skill: String, strat: String, s: int) -> Dictionary:
 			var idx: int = _choose(main.get("hand"), String(main.get("next_wave_type")), strat)
 			var laps: Array = sk["laps"]
 			main.call("_on_card_pressed", idx)
-			for k in rng.randi_range(int(laps[0]), int(laps[1])):
-				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk))
+			var diff: Dictionary = SHAPE_DIFF[String(main.get("chosen"))]
+			var n_laps: int = maxi(1, rng.randi_range(int(laps[0]), int(laps[1])) + int(diff["laps"]))
+			for k in n_laps:
+				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(diff["err"])))
 			main.call("_end_draw")
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
@@ -109,10 +122,10 @@ func _play(skill: String, strat: String, s: int) -> Dictionary:
 
 
 # お手本の点列から、人が描いたような線を作る
-func _human_trace(guide: PackedVector2Array, center: Vector2, sk: Dictionary) -> PackedVector2Array:
-	var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(sk["offset"])
-	var sc: float = 1.0 + rng.randf_range(-1.0, 1.0) * float(sk["scale"])
-	var amp: float = rng.randf() * float(sk["wave"])
+func _human_trace(guide: PackedVector2Array, center: Vector2, sk: Dictionary, err: float = 1.0) -> PackedVector2Array:
+	var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(sk["offset"]) * err
+	var sc: float = 1.0 + rng.randf_range(-1.0, 1.0) * float(sk["scale"]) * err
+	var amp: float = rng.randf() * float(sk["wave"]) * err
 	var freq: float = rng.randf_range(2.0, 5.0)
 	var phase: float = rng.randf() * TAU
 	var jit: float = sk["jitter"]
