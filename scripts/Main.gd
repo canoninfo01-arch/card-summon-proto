@@ -25,11 +25,12 @@ const PERFECT_Q := 0.85
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
 # 難しさ。growth は敵がウェーブごとに強くなる割合（HP と攻撃。8ウェーブ目は 1 + 7 × これ 倍）、
-# draw_time は描く時間（秒）。自動プレイで、やさしいは「下手」が約4割、ふつうは「普通」が約8割、むずかしいは「上手い」が約6割勝てるように合わせた
+# draw_time は描く時間（秒）。開発者本人の腕前をボットの「普通」と置いて（tools/sim.gd の SKILLS）、自動プレイで
+# やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
 const DIFFICULTIES := {
-	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.34, "draw_time": 9.0},
-	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.48, "draw_time": 7.0},
-	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.55, "draw_time": 6.0},
+	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.47, "draw_time": 9.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.54, "draw_time": 7.0},
+	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.63, "draw_time": 6.0},
 }
 
 const CARDS := {
