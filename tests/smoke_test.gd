@@ -49,7 +49,7 @@ func _process(_delta: float) -> bool:
 	var games: int = 0
 	var steps: int = 0
 	var draws: int = 0
-	while steps < 60000 and games < 3:
+	while steps < 150000 and games < 3:
 		var phase: String = main.get("phase")
 		if phase == "end":
 			print("GAME %d: wave=%d base_hp=%d allies=%d" % [games, int(main.get("wave")), int(main.get("base_hp")), (main.get("allies") as Array).size()])
@@ -58,6 +58,9 @@ func _process(_delta: float) -> bool:
 			continue
 		if phase == "deal":
 			main.call("debug_auto_draw", draws % 3, 4.0 + float(draws % 5) * 5.0, 3 + draws % 3)
+			draws += 1
+		elif phase == "reward" or phase == "reward_sub":
+			main.call("debug_choose", draws)
 			draws += 1
 		main.call("_process", 1.0 / 30.0)
 		steps += 1

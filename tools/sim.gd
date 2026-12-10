@@ -12,6 +12,7 @@ extends SceneTree
 # ボットは「腕前」と「カードの選び方」の組み合わせ。
 #   腕前：なぞった線のぶれ（px）と、7秒で描ける回数。人の記録が集まったら、それに合わせて直す
 #   選び方：random（ランダム）/ counter（次の敵に合わせる）/ only_<カード>（そのカードがあれば必ず選ぶ）
+#   報酬の選び方（ゲームごとに順番に割り当てる）：random / power（カード強化・代償つき優先）/ combo（組み合わせ・召喚ルール優先）/ safe（すぐ効く優先）
 
 # 人の描き損じに近いぶれ方：図形全体のずれ（offset px）・大きさの違い（scale 比）・ゆるい波打ち（wave px）・細かい震え（jitter px）
 # 値は描くたびにこの範囲からランダムに選ぶ。
@@ -39,7 +40,15 @@ const COUNTER := {
 	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
 }
 
-const MAX_STEPS := 40000  # 1ゲームの上限（30fps で約22分）。超えたら「終わらないゲーム」として記録する
+const REWARD_STRATS := ["random", "power", "combo", "safe"]
+const REWARD_PREF := {
+	"power": ["card", "pact", "rule"],
+	"combo": ["combo", "rule", "deck"],
+	"safe": ["instant", "card"],
+}
+const Rewards = preload("res://scripts/Rewards.gd")
+
+const MAX_STEPS := 80000  # 1ゲームの上限（30fps で約22分）。超えたら「終わらないゲーム」として記録する
 
 var main: Node
 var started: bool = false
@@ -83,7 +92,7 @@ func _process(_delta: float) -> bool:
 		for strat in strategies:
 			for i in games:
 				var s: int = seed0 * 100000 + n
-				var rec: Dictionary = _play(skill, strat, s)
+				var rec: Dictionary = _play(skill, strat, REWARD_STRATS[n % REWARD_STRATS.size()], s)
 				f.store_line(JSON.stringify(rec))
 				if (rec["anomalies"] as Array).size() > 0:
 					stuck_games += 1
@@ -94,11 +103,11 @@ func _process(_delta: float) -> bool:
 	return false
 
 
-func _play(skill: String, strat: String, s: int) -> Dictionary:
+func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 	seed(s)
 	rng.seed = s
 	main.get("rng").seed = s + 7
-	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "seed": s})
+	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "seed": s})
 	main.call("_new_game")
 	var sk: Dictionary = SKILLS[skill]
 	var steps: int = 0
@@ -116,6 +125,10 @@ func _play(skill: String, strat: String, s: int) -> Dictionary:
 			for k in n_laps:
 				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(diff["err"])))
 			main.call("_end_draw")
+		elif String(main.get("phase")) == "reward":
+			main.call("debug_choose", _choose_reward(main.get("reward_offer"), rstrat))
+		elif String(main.get("phase")) == "reward_sub":
+			main.call("debug_choose", _choose_sub(main.get("sub_kind"), main.get("sub_options"), main.get("deck"), strat))
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
 	return main.get("last_record")
@@ -139,6 +152,34 @@ func _human_trace(guide: PackedVector2Array, center: Vector2, sk: Dictionary, er
 		p += Vector2(rng.randf_range(-jit, jit), rng.randf_range(-jit, jit))
 		out.append(p)
 	return out
+
+
+func _choose_reward(offer: Array, rstrat: String) -> int:
+	if REWARD_PREF.has(rstrat):
+		for cat in REWARD_PREF[rstrat]:
+			for i in offer.size():
+				if Rewards.LIST[offer[i]]["cat"] == cat:
+					return i
+	return rng.randi_range(0, offer.size() - 1)
+
+
+# デッキに足す：「〇〇ばかり」ならそのカード、他はランダム。抜く：「〇〇ばかり」ならそれ以外で一番多いもの、他は一番多いもの
+func _choose_sub(kind: String, options: Array, deck: Array, strat: String) -> int:
+	var fav: String = strat.substr(5) if strat.begins_with("only_") else ""
+	if kind == "recruit":
+		if fav != "" and options.has(fav):
+			return options.find(fav)
+		return rng.randi_range(0, options.size() - 1)
+	var best: int = 0
+	var best_n: int = -1
+	for i in options.size():
+		var c: String = options[i]
+		if c == fav:
+			continue
+		if deck.count(c) > best_n:
+			best_n = deck.count(c)
+			best = i
+	return best
 
 
 func _choose(hand: Array, wave_type: String, strat: String) -> int:

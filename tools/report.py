@@ -22,6 +22,8 @@ CARD_NAME = {"guardian": "守護者", "striker": "剣士", "mage": "魔導士", 
 ENEMY_NAME = {"swarm": "鬼（群れ）", "tank": "重（重装）", "shooter": "射（射手）"}
 WAVE_NAME = {"swarm": "群れ", "tank": "重装", "shooter": "射手", "mixed": "混成"}
 CARDS = list(CARD_NAME)
+REWARD_NAME = {"spring": "癒やしの泉", "wall": "城壁の修理", "drill": "剣士の鍛錬", "book": "大魔導の書", "sand": "時の砂", "twin": "二刀の陣",
+               "blessing": "完璧の祝福", "aura": "盾の加護", "formation": "守りの陣形", "recruit": "援軍の契約", "select": "選抜", "pact": "竜の血の契約"}
 SKILLS = ["上手い", "普通", "下手"]
 MIN_N = 10  # これより件数が少ない行には印をつける
 EARLY = 2  # どのゲームでも必ず選ぶ序盤のウェーブ数（ウェーブ1で負けることはまだないので2）
@@ -94,6 +96,25 @@ def report(games):
     lost = collections.Counter(g["wave_reached"] for g in sim if not is_win(g))
     if lost:
         L.append("負けたウェーブ：" + "、".join(f"ウェーブ{w}で {n}回" for w, n in sorted(lost.items())) + "\n")
+
+    # 「〇〇ばかり」チェック：1種類に頼る選び方が、混ぜる選び方（ランダム）より勝てていたら不合格
+    L.append("**「〇〇ばかり」チェック**：1種類のカードに頼る選び方が、いろいろ混ぜる選び方（ランダム）より 5 ポイント以上勝てていたら ❌。"
+             "「とりあえずこれだけ出せばいい」カードがあるという意味。\n")
+    rows = []
+    for sk in SKILLS:
+        gs = [g for g in sim if g["meta"]["bot_skill"] == sk]
+        mix = rate([is_win(g) for g in gs if g["meta"]["bot_strategy"] == "random"])
+        best, best_c = None, ""
+        for c in CARDS:
+            r = rate([is_win(g) for g in gs if g["meta"]["bot_strategy"] == "only_" + c])
+            if r is not None and (best is None or r > best):
+                best, best_c = r, c
+        if mix is None or best is None:
+            continue
+        ok = best - mix <= 0.05
+        rows.append([sk, pct(mix), f"{CARD_NAME[best_c]}ばかり {pct(best)}", "✅" if ok else "❌"])
+    if rows:
+        L.append(table(["腕前", "混ぜる（ランダム）", "一番強い「〇〇ばかり」", "判定"], rows) + "\n")
 
     # ------------------------------------------------ 2. カード
     L.append("## 2. カードの強さ\n")
@@ -208,6 +229,51 @@ def report(games):
                        [[f"{CARD_NAME[k[0]]}＋{CARD_NAME[k[1]]}", pct(r), signed(r - base), n] for k, r, n in ranked]) + "\n")
     else:
         L.append("件数が足りない。`--games` を増やすと出る。\n")
+
+    # ------------------------------------------------ 報酬
+    if any(g.get("rewards") for g in sim):
+        L.append("## 報酬：ウェーブの合間の3択\n")
+        L.append("- **選択率**：出されたときに選ばれた割合（報酬をランダムに選ぶボットを除く。人の記録があれば人を優先）")
+        L.append("- **選んだ時の勝率差**：報酬をランダムに選ぶボットで、その報酬が出たゲームのうち「選んだゲームの勝率 − 見送ったゲームの勝率」。"
+                 "同じ場面に出た報酬どうしで比べるので、長く生き残ったゲームほど報酬が多いという偏りを受けない。+10 を超えたら強すぎ、−10 を下回ったら弱すぎ\n")
+        RN = REWARD_NAME
+        offered, picked = collections.Counter(), collections.Counter()
+        src = human if any(g.get("rewards") for g in human) else [g for g in sim if g["meta"].get("bot_reward") != "random"]
+        for g in src:
+            for r in g.get("rewards", []):
+                for o in r["offer"]:
+                    offered[o] += 1
+                picked[r["pick"]] += 1
+        rr = [g for g in sim if g["meta"].get("bot_reward") == "random"]
+        took, skipped = collections.defaultdict(list), collections.defaultdict(list)
+        for g in rr:
+            for r in g.get("rewards", []):
+                for o in r["offer"]:
+                    (took if o == r["pick"] else skipped)[o].append(is_win(g))
+        rows = []
+        for rid in RN:
+            t, sk_ = rate(took[rid]), rate(skipped[rid])
+            diff = None if t is None or sk_ is None else t - sk_
+            mark = " 🔺" if diff is not None and diff > 0.10 else (" 🔻" if diff is not None and diff < -0.10 else "")
+            rows.append([RN[rid], offered[rid], pct(picked[rid] / offered[rid] if offered[rid] else None),
+                         signed(diff) + mark + few(min(len(took[rid]), len(skipped[rid]))), len(took[rid]) + len(skipped[rid])])
+        L.append(table(["報酬", "出た回数", "選択率", "選んだ時の勝率差", "比べたゲーム数"], rows) + "\n")
+        strat = collections.defaultdict(list)
+        for g in sim:
+            strat[(g["meta"]["bot_skill"], g["meta"].get("bot_reward", ""))].append(is_win(g))
+        L.append("**報酬の選び方ごとの勝率**（random：ランダム / power：カード強化 / combo：組み合わせ / safe：すぐ効く）\n")
+        rs = ["random", "power", "combo", "safe"]
+        L.append(table(["腕前"] + rs, [[sk] + [pct(rate(strat[(sk, r)])) for r in rs] for sk in SKILLS if any(strat[(sk, r)] for r in rs)]) + "\n")
+        laps = [l for g in sim for w in g["waves"] for l in w["laps"]]
+        perf = [l for l in laps if l["q"] >= 0.85]
+        golds = [l for l in laps if l.get("gold")]
+        gu = [u for g in sim for u in g["units"] if u.get("gold")]
+        nu = [u for g in sim for u in g["units"] if not u.get("gold") and u["q"] >= 0.85]
+        if laps:
+            line = f"**金色の召喚**：描いた回数のうち「完璧！」{pct(len(perf) / len(laps))}、金色 {pct(len(golds) / len(laps))}。"
+            if gu and nu:
+                line += f"金色の仲間の与ダメ/体 {statistics.mean(u['dmg_dealt'] for u in gu):.0f}（同じく完璧で普通の色 {statistics.mean(u['dmg_dealt'] for u in nu):.0f}）"
+            L.append(line + "\n")
 
     # ------------------------------------------------ 6. 異常
     L.append("## 6. おかしな動きの検知\n")

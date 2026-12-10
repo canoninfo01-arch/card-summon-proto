@@ -2,14 +2,16 @@ extends Node2D
 # 試作：カードを描く召喚
 # 確かめること：①3枚から選ぶのが楽しいか ②腕の差が見えるか ③もう一回やりたくなるか
 # 流れ：次の敵の予告 → 3枚配る → 1枚選ぶ → 制限時間内に何度も描く（速さ→数／正確さ→強さ）→ オートバトル
+#       → 突破したら報酬を3つから1つ選ぶ（ウェーブ1〜7の後） → 次のウェーブ
 
 const Shapes = preload("res://scripts/Shapes.gd")
 const Telemetry = preload("res://scripts/Telemetry.gd")
+const Rewards = preload("res://scripts/Rewards.gd")
 
 const W := 390.0
 const H := 844.0
 const BASE_Y := 760.0
-const MAX_WAVE := 5
+const MAX_WAVE := 8
 const BASE_HP_MAX := 20
 const DRAW_TIME := 7.0
 const MAX_SUMMONS := 6
@@ -19,29 +21,35 @@ const TOL := 22.0
 const MIN_COVERAGE := 0.6
 const FAIL_Q := 0.5
 const PERFECT_Q := 0.85
+# 「完璧！」で描いたとき、この確率で金色の仲間が出る（強さ GOLD_MULT 倍）。上手く描くほど当たりを引ける
+const GOLD_CHANCE := 0.25
+const GOLD_MULT := 1.5
+# 敵がウェーブごとに強くなる割合（HP と攻撃）。8ウェーブ目は 1 + 7 × これ 倍
+const ENEMY_GROWTH := 0.25
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
 		"color": Color(0.45, 0.7, 1.0), "hp": 300.0, "atk": 10.0, "range": 6.0, "speed": 45.0, "cd": 1.0, "splash": 0.0, "taunt": true, "radius": 13.0, "row": "front"},
-	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n一体に大ダメージ", "diff": "易しい",
+	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n一体に大ダメージ\n重装に強い", "diff": "易しい",
 		"color": Color(1.0, 0.6, 0.3), "hp": 110.0, "atk": 30.0, "range": 6.0, "speed": 75.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
 	"mage": {"name": "魔導士", "letter": "魔", "shape": "circle", "shape_name": "円", "desc": "遠距離・範囲\n群れに強い", "diff": "易しい",
-		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 14.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
+		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 12.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"archer": {"name": "弓兵", "letter": "弓", "shape": "bolt", "shape_name": "稲妻", "desc": "遠距離・単体\n射手に強い", "diff": "ふつう",
-		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 16.0, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
+		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 13.0, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "何でも強い\n数は出にくい", "diff": "難しい",
 		"color": Color(1.0, 0.85, 0.2), "hp": 200.0, "atk": 22.0, "range": 120.0, "speed": 50.0, "cd": 1.3, "splash": 35.0, "taunt": false, "radius": 17.0, "row": "mid"},
 }
 
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
-	"tank": {"letter": "重", "color": Color(0.75, 0.3, 0.3), "hp": 260.0, "atk": 20.0, "range": 6.0, "speed": 24.0, "cd": 1.3, "splash": 0.0, "radius": 16.0, "base_dmg": 3},
+	# armor：遠距離攻撃（矢・魔法・竜の息）で受けるダメージの倍率。重装には前衛が要る、というじゃんけんを作るため
+	"tank": {"letter": "重", "color": Color(0.75, 0.3, 0.3), "hp": 260.0, "atk": 20.0, "range": 6.0, "speed": 24.0, "cd": 1.3, "splash": 0.0, "radius": 16.0, "base_dmg": 3, "armor": 0.65},
 	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1},
 }
 
 const WAVE_TYPES := {
 	"swarm": "群れの波（弱いのが大量に来る）",
-	"tank": "重装の波（硬いのが来る）",
+	"tank": "重装の波（硬い。矢や魔法が効きにくい）",
 	"shooter": "射手の波（遠くから撃ってくる）",
 	"mixed": "混成の波（全部来る）",
 }
@@ -59,12 +67,19 @@ var effects: Array = []
 var pending: Array = []
 var spawn_queue: Array = []
 var spawn_timer: float = 0.0
+var deck: Array = []  # 今のデッキ（報酬で足し引きする）。draw_pile / discard / hand はこの中身が回っている
 var draw_pile: Array = []
 var discard: Array = []
 var hand: Array = []
 var next_wave_type: String = ""
 var chosen: String = ""
 var draw_time_left: float = 0.0
+var draw_total: float = DRAW_TIME
+var mods: Dictionary = {}  # 選んだ報酬 id → 回数
+var reward_offer: Array = []
+var sub_kind: String = ""  # "recruit"（足す）/ "select"（抜く）
+var sub_options: Array = []
+var guardian_alive: bool = false
 var guide_poly_px := PackedVector2Array()
 var guide_pts := PackedVector2Array()
 var trace := PackedVector2Array()
@@ -88,6 +103,8 @@ var count_label: Label
 var retry_button: Button
 var copy_button: Button
 var card_buttons: Array[Button] = []
+var sub_buttons: Array[Button] = []
+var reward_label: Label
 
 
 func _ready() -> void:
@@ -134,6 +151,20 @@ func _build_ui() -> void:
 		b.pressed.connect(_on_card_pressed.bind(i))
 		ui_root.add_child(b)
 		card_buttons.append(b)
+
+	# デッキに足す・抜くカードを選ぶボタン（5種類）
+	for i in 5:
+		var b := Button.new()
+		b.position = Vector2(8.0 + float(i) * 76.0, 320.0)
+		b.size = Vector2(70, 150)
+		b.add_theme_font_size_override("font_size", 15)
+		b.pressed.connect(_on_sub_pressed.bind(i))
+		b.visible = false
+		ui_root.add_child(b)
+		sub_buttons.append(b)
+
+	reward_label = _make_label(Vector2(10, 772), Vector2(370, 66), 13, HORIZONTAL_ALIGNMENT_LEFT)
+	reward_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 
 	retry_button = Button.new()
 	retry_button.text = "もう一回"
@@ -202,8 +233,13 @@ func _new_game() -> void:
 	spawn_queue.clear()
 	hand.clear()
 	discard.clear()
-	draw_pile = DECK.duplicate()
+	deck = DECK.duplicate()
+	draw_pile = deck.duplicate()
 	draw_pile.shuffle()
+	mods = {}
+	reward_offer.clear()
+	_set_sub_visible(false)
+	_update_reward_label()
 	retry_button.visible = false
 	copy_button.visible = false
 	msg_label.text = ""
@@ -224,7 +260,128 @@ func _next_wave() -> void:
 	else:
 		var keys: Array = ["swarm", "tank", "shooter", "mixed"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
+	if wave >= 2:
+		_offer_rewards()
+	else:
+		_deal()
+
+
+# ---------------------------------------------------------------- 報酬
+
+func _offer_rewards() -> void:
+	var hurt: float = 0.0
+	if not allies.is_empty():
+		var lost: float = 0.0
+		for u in allies:
+			lost += 1.0 - float(u["hp"]) / float(u["max_hp"])
+		hurt = lost / float(allies.size())
+	reward_offer = Rewards.offer(rng, {"wave": wave, "mods": mods, "base_hp": base_hp, "base_hp_max": BASE_HP_MAX, "hurt": hurt, "deck": deck})
+	if reward_offer.is_empty():
+		_deal()
+		return
+	phase = "reward"
+	telemetry.reward_offered(reward_offer)
+	for i in 3:
+		var b: Button = card_buttons[i]
+		if i >= reward_offer.size():
+			b.visible = false
+			continue
+		var r: Dictionary = Rewards.LIST[reward_offer[i]]
+		b.visible = true
+		b.text = "%s\n［%s］\n\n%s" % [r["name"], Rewards.RARITY_NAME[r["rarity"]], r["desc"]]
+		b.add_theme_color_override("font_color", _rarity_color(String(r["rarity"])))
+	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
+	msg_label.text = "報酬を1つ選ぶ"
+
+
+func _rarity_color(r: String) -> Color:
+	match r:
+		"rare":
+			return Color(0.45, 0.8, 1.0)
+		"legend":
+			return Color(1.0, 0.8, 0.2)
+	return Color(0.9, 0.9, 0.9)
+
+
+func _pick_reward(i: int) -> void:
+	var id: String = reward_offer[i]
+	mods[id] = int(mods.get(id, 0)) + 1
+	match id:
+		"spring":
+			for u in allies:
+				u["hp"] = u["max_hp"]
+		"wall":
+			base_hp = mini(BASE_HP_MAX, base_hp + 4)
+		"pact":
+			base_hp -= 6
+		"recruit", "select":
+			_open_sub(id)
+			return
+	_refresh_all()
+	telemetry.reward_picked(id, "")
+	_after_reward()
+
+
+func _open_sub(id: String) -> void:
+	phase = "reward_sub"
+	sub_kind = id
+	sub_options = Rewards.addable(deck) if id == "recruit" else Rewards.removable(deck)
+	_set_cards_visible(false)
+	msg_label.text = "デッキに足すカードを選ぶ" if id == "recruit" else "デッキから抜くカードを選ぶ"
+	for i in 5:
+		var b: Button = sub_buttons[i]
+		if i >= sub_options.size():
+			b.visible = false
+			continue
+		var c: Dictionary = CARDS[sub_options[i]]
+		b.visible = true
+		b.text = "%s\n\n%s\n\n今%d枚" % [c["name"], c["letter"], deck.count(sub_options[i])]
+		b.add_theme_color_override("font_color", c["color"])
+
+
+func _on_sub_pressed(i: int) -> void:
+	if phase != "reward_sub" or i >= sub_options.size():
+		return
+	var c: String = sub_options[i]
+	if sub_kind == "recruit":
+		deck.append(c)
+		draw_pile.append(c)
+		draw_pile.shuffle()
+	else:
+		deck.erase(c)
+		if draw_pile.has(c):
+			draw_pile.erase(c)
+		elif discard.has(c):
+			discard.erase(c)
+		else:
+			hand.erase(c)
+	telemetry.reward_picked(sub_kind, c)
+	_after_reward()
+
+
+func _after_reward() -> void:
+	_set_sub_visible(false)
+	_update_reward_label()
 	_deal()
+
+
+func _set_sub_visible(v: bool) -> void:
+	for b in sub_buttons:
+		b.visible = v
+
+
+func _update_reward_label() -> void:
+	if reward_label == null:
+		return
+	var names: Array = []
+	for id in mods:
+		var n: int = mods[id]
+		names.append(String(Rewards.LIST[id]["name"]) + ("×%d" % n if n > 1 else ""))
+	var counts: Array = []
+	for c in CARDS:
+		if deck.count(c) > 0:
+			counts.append("%s%d" % [CARDS[c]["letter"], deck.count(c)])
+	reward_label.text = "報酬：" + ("、".join(names) if not names.is_empty() else "なし") + "\nデッキ：" + " ".join(counts)
 
 
 func _deal() -> void:
@@ -248,6 +405,10 @@ func _deal() -> void:
 
 
 func _on_card_pressed(i: int) -> void:
+	if phase == "reward":
+		if i < reward_offer.size():
+			_pick_reward(i)
+		return
 	if phase != "deal":
 		return
 	chosen = hand[i]
@@ -270,7 +431,8 @@ func _start_draw() -> void:
 	tracing = false
 	lap_q.clear()
 	pending.clear()
-	draw_time_left = DRAW_TIME
+	draw_total = DRAW_TIME + 1.5 * float(mods.get("sand", 0))
+	draw_time_left = draw_total
 	count_label.text = "召喚 0"
 
 
@@ -315,20 +477,34 @@ func _finish_lap(t: PackedVector2Array) -> void:
 		_popup("描き切れていない…（%d%%）" % int(cov * 100.0), Color(0.7, 0.7, 0.7))
 		return
 	var q: float = r["quality"]
-	telemetry.lap(q, cov, float(r["precision"]))
 	lap_q.append(q)
-	var u: Dictionary = _make_ally(chosen, q)
-	pending.append(u)
+	var perfect: bool = q >= PERFECT_Q
+	var gold: bool = perfect and rng.randf() < GOLD_CHANCE
+	var made: Array = []
+	if chosen == "striker" and int(mods.get("twin", 0)) > 0:
+		made.append(_make_ally(chosen, q, gold, 0.7))
+		made.append(_make_ally(chosen, q, false, 0.7))
+	else:
+		made.append(_make_ally(chosen, q, gold))
+	if perfect and int(mods.get("blessing", 0)) > 0:
+		made.append(_make_ally(chosen, q, false))
+	pending.append_array(made)
+	telemetry.lap(q, cov, float(r["precision"]), gold, made.size())
+	var u: Dictionary = made[0]
 	var head: String = ""
 	var col := Color(0.85, 0.95, 1.0)
-	if q >= PERFECT_Q:
+	if gold:
+		head = "金色の召喚！ "
+		col = Color(1.0, 0.8, 0.1)
+	elif perfect:
 		head = "完璧！ "
 		col = Color(1.0, 0.9, 0.3)
 	elif q < FAIL_Q:
 		head = "儀式失敗… "
 		col = Color(0.65, 0.65, 0.7)
-	_popup("%s正確さ %d%% → HP %d / 攻 %d" % [head, int(q * 100.0), int(u["max_hp"]), int(u["atk"])], col)
-	count_label.text = "召喚 %d" % lap_q.size()
+	var extra: String = " ×%d体" % made.size() if made.size() > 1 else ""
+	_popup("%s正確さ %d%% → HP %d / 攻 %d%s" % [head, int(q * 100.0), int(u["max_hp"]), int(u["atk"]), extra], col)
+	count_label.text = "召喚 %d" % pending.size()
 	if lap_q.size() >= MAX_SUMMONS:
 		_end_draw()
 
@@ -348,7 +524,7 @@ func _end_draw() -> void:
 		var sum: float = 0.0
 		for q in lap_q:
 			sum += float(q)
-		msg_label.text = "%d体 召喚！\n平均の正確さ %d%%" % [n, int(sum / float(n) * 100.0)]
+		msg_label.text = "%d体 召喚！\n平均の正確さ %d%%" % [n, int(sum / float(lap_q.size()) * 100.0)]
 	allies.append_array(pending)
 	pending.clear()
 	_arrange_homes()
@@ -411,7 +587,7 @@ func _game_over(win: bool) -> void:
 	var alive_ids: Array = []
 	for u in allies:
 		alive_ids.append(u["id"])
-	last_record = telemetry.finish("win" if win else "lose", wave, base_hp, alive_ids)
+	last_record = telemetry.finish("win" if win else "lose", wave, base_hp, alive_ids, deck, mods)
 	_set_cards_visible(false)
 	timer_label.text = ""
 	count_label.text = ""
@@ -432,28 +608,83 @@ func _on_copy_pressed() -> void:
 
 # ---------------------------------------------------------------- ユニット
 
-func _make_ally(role: String, q: float) -> Dictionary:
+# factor：二刀の陣などで1体あたりの強さを下げるときの倍率
+func _make_ally(role: String, q: float, gold: bool = false, factor: float = 1.0) -> Dictionary:
 	var c: Dictionary = CARDS[role]
 	# 正確さ 0% → 0.35倍、100% → 1.3倍
-	var m: float = 0.35 + 0.95 * q
+	var m: float = (0.35 + 0.95 * q) * factor * (GOLD_MULT if gold else 1.0)
 	var col: Color = c["color"]
 	if q < FAIL_Q:
 		col = col.darkened(0.45)
-	var hp: float = float(c["hp"]) * m
 	var u: Dictionary = {
-		"side": 0, "role": role, "letter": c["letter"], "color": col, "q": q,
+		"side": 0, "role": role, "letter": c["letter"], "color": col, "q": q, "gold": gold,
 		"pos": Vector2(rng.randf_range(150.0, 240.0), BASE_Y - 20.0), "home": Vector2(W / 2.0, 650.0),
-		"hp": hp, "max_hp": hp, "atk": float(c["atk"]) * m,
+		# b_ で始まるのは報酬をかける前の値。報酬を取ったら _apply_stats で今の値を作り直す
+		"b_hp": float(c["hp"]) * m, "b_atk": float(c["atk"]) * m, "b_speed": c["speed"], "b_splash": c["splash"],
+		"hp": 0.0, "max_hp": 0.0, "atk": 0.0,
 		"range": c["range"], "speed": c["speed"], "cd": 0.0, "cd_max": c["cd"], "splash": c["splash"],
-		"taunt": c["taunt"], "radius": float(c["radius"]) * (0.85 + 0.3 * q), "row": c["row"], "flash": 0.0, "base_dmg": 0,
+		"taunt": c["taunt"], "radius": float(c["radius"]) * (0.85 + 0.3 * q) * (1.2 if gold else 1.0), "row": c["row"], "flash": 0.0, "base_dmg": 0,
 	}
+	_apply_stats(u, true)
 	telemetry.new_unit(u, wave)
 	return u
 
 
+# 報酬によるカードごとの倍率
+func _role_mod(role: String) -> Dictionary:
+	var r: Dictionary = {"hp": 1.0, "atk": 1.0, "speed": 1.0, "splash": 1.0}
+	match role:
+		"striker":
+			var n: int = mods.get("drill", 0)
+			r["hp"] = 1.0 + 0.4 * float(n)
+			r["speed"] = 1.0 + 0.2 * float(n)
+		"mage":
+			if int(mods.get("book", 0)) > 0:
+				r["atk"] = 1.3
+				r["splash"] = 1.5
+		"dragon":
+			if int(mods.get("pact", 0)) > 0:
+				r["atk"] = 2.0
+				r["hp"] = 2.0
+	return r
+
+
+func _apply_stats(u: Dictionary, fresh: bool) -> void:
+	var rm: Dictionary = _role_mod(u["role"])
+	var new_max: float = float(u["b_hp"]) * float(rm["hp"])
+	if fresh or float(u["max_hp"]) <= 0.0:
+		u["hp"] = new_max
+	else:
+		u["hp"] = float(u["hp"]) / float(u["max_hp"]) * new_max
+	u["max_hp"] = new_max
+	u["atk"] = float(u["b_atk"]) * float(rm["atk"])
+	u["speed"] = float(u["b_speed"]) * float(rm["speed"])
+	u["splash"] = float(u["b_splash"]) * float(rm["splash"])
+
+
+func _refresh_all() -> void:
+	for u in allies:
+		_apply_stats(u, false)
+	for u in pending:
+		_apply_stats(u, false)
+
+
+# 戦闘中に変わる攻撃の倍率（組み合わせの報酬）
+func _dyn_atk(u: Dictionary) -> float:
+	if int(u["side"]) != 0:
+		return 1.0
+	var f: float = 1.0
+	var role: String = u["role"]
+	if int(mods.get("aura", 0)) > 0 and (role == "archer" or role == "mage") and guardian_alive:
+		f *= 1.4
+	if int(mods.get("formation", 0)) > 0 and String(u["row"]) == "back":
+		f *= 1.25
+	return f
+
+
 func _make_enemy(kind: String) -> Dictionary:
 	var e: Dictionary = ENEMIES[kind]
-	var mult: float = 1.0 + 0.2 * float(wave - 1)
+	var mult: float = 1.0 + ENEMY_GROWTH * float(wave - 1)
 	var hp: float = float(e["hp"]) * mult
 	var u: Dictionary = {
 		"side": 1, "role": kind, "letter": e["letter"], "color": e["color"], "q": 1.0,
@@ -521,6 +752,11 @@ func step_battle(delta: float) -> void:
 		var kind: String = spawn_queue.pop_front()
 		enemies.append(_make_enemy(kind))
 		spawn_timer = 0.45
+	guardian_alive = false
+	for u in allies:
+		if u["role"] == "guardian" and float(u["hp"]) > 0.0:
+			guardian_alive = true
+			break
 	var danger: bool = false
 	for e in enemies:
 		var ep: Vector2 = e["pos"]
@@ -583,6 +819,9 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	var pos: Vector2 = u["pos"]
 	var aggro: float = 320.0 if is_ally else maxf(140.0, float(u["range"]) + 40.0)
+	# 守りの陣形：前衛は持ち場の近くまで来た敵にしか向かわない（後衛が先に撃てるように）
+	if is_ally and String(u["row"]) == "front" and int(mods.get("formation", 0)) > 0:
+		aggro = 160.0
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for f in foes:
@@ -606,7 +845,7 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 
 
 func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:
-	var dmg: float = u["atk"]
+	var dmg: float = float(u["atk"]) * _dyn_atk(u)
 	var tpos: Vector2 = target["pos"]
 	var splash: float = u["splash"]
 	var col: Color = u["color"]
@@ -625,6 +864,8 @@ func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:
 func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 	if float(f["hp"]) <= 0.0:
 		return
+	if float(src["range"]) > 40.0 and int(f["side"]) == 1:
+		dmg *= float(ENEMIES[f["role"]].get("armor", 1.0))
 	var dealt: float = minf(dmg, float(f["hp"]))
 	f["hp"] = float(f["hp"]) - dmg
 	f["flash"] = 0.1
@@ -683,7 +924,7 @@ func _draw() -> void:
 		if trace.size() >= 2:
 			draw_polyline(trace, Color(0.5, 1.0, 1.0), 5.0)
 		if phase == "draw":
-			var ratio: float = clampf(draw_time_left / DRAW_TIME, 0.0, 1.0)
+			var ratio: float = clampf(draw_time_left / draw_total, 0.0, 1.0)
 			draw_rect(Rect2(20, 190, 350, 8), Color(1, 1, 1, 0.15))
 			draw_rect(Rect2(20, 190, 350.0 * ratio, 8), Color(1.0, 0.8, 0.3))
 
@@ -699,7 +940,11 @@ func _draw_unit(u: Dictionary) -> void:
 	if is_ally:
 		var q: float = u["q"]
 		var ring := Color(1, 1, 1, 0.8)
-		if q >= PERFECT_Q:
+		if bool(u.get("gold", false)):
+			ring = Color(1.0, 0.75, 0.05)
+			draw_arc(p, r + 3.0, 0.0, TAU, 24, ring, 3.5)
+			draw_arc(p, r + 7.0, 0.0, TAU, 24, Color(1.0, 0.9, 0.4, 0.5), 1.5)
+		elif q >= PERFECT_Q:
 			ring = Color(1.0, 0.85, 0.2)
 			draw_arc(p, r + 3.0, 0.0, TAU, 24, ring, 2.0)
 		draw_arc(p, r, 0.0, TAU, 24, ring, 1.5)
@@ -731,6 +976,14 @@ func _draw_effect(fx: Dictionary) -> void:
 
 
 # ---------------------------------------------------------------- テスト用（tests/smoke_test.gd から呼ぶ）
+
+# 報酬・デッキの足し引きの画面で i 番目を選ぶ
+func debug_choose(i: int) -> void:
+	if phase == "reward":
+		_pick_reward(i % reward_offer.size())
+	elif phase == "reward_sub":
+		_on_sub_pressed(i % sub_options.size())
+
 
 # カードを選び、お手本に noise px のぶれを足した線を laps 回なぞったことにする
 func debug_auto_draw(card_index: int, noise: float, laps: int) -> void:

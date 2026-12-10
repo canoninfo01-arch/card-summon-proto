@@ -10,8 +10,10 @@ extends RefCounted
 #   kills    : 誰が誰を倒したか
 #   leaks    : 陣地まで届いた敵（どこから来たか・一番近い仲間はどれだけ離れていたか）
 #   anomalies: おかしな動き（敵が迫っているのに動かない仲間・画面外に出たユニット）
+#   rewards  : ウェーブの合間の報酬（出された3つ・選んだもの・デッキに足した／抜いたカード）
+#   deck_final / mods : ゲーム終了時のデッキと、取った報酬の回数
 
-const VERSION := 1
+const VERSION := 2
 # 敵がこの高さより下（陣地寄り）にいる間を「敵が迫っている」とみなす
 const DANGER_Y := 480.0
 # 敵が迫っているのに、この秒数以上ずっと何もしていなかったら異常として記録する
@@ -22,6 +24,7 @@ var t: float = 0.0
 var _next_id: int = 0
 var _units: Dictionary = {}  # id -> 統計
 var _wave: Dictionary = {}
+var _reward: Dictionary = {}  # 次のウェーブの記録に付ける報酬
 
 
 func start_game(meta: Dictionary) -> void:
@@ -29,6 +32,7 @@ func start_game(meta: Dictionary) -> void:
 	_next_id = 0
 	_units.clear()
 	_wave = {}
+	_reward = {}
 	data = {
 		"v": VERSION,
 		"meta": meta,
@@ -42,6 +46,9 @@ func start_game(meta: Dictionary) -> void:
 		"kills": {},
 		"leaks": [],
 		"anomalies": [],
+		"rewards": [],
+		"deck_final": [],
+		"mods": {},
 	}
 
 
@@ -54,15 +61,33 @@ func tick(delta: float) -> void:
 func wave_dealt(wave: int, wave_type: String, hand: Array) -> void:
 	_wave = {"wave": wave, "type": wave_type, "hand": hand.duplicate(), "card": "", "laps": [], "misses": 0,
 		"allies_before": 0, "allies_after": 0, "base_dmg": 0, "cleared": false, "battle_time": 0.0}
+	if not _reward.is_empty():
+		_wave["reward"] = _reward
+		_reward = {}
 	data["waves"].append(_wave)
+
+
+func reward_offered(ids: Array) -> void:
+	_reward = {"offer": ids.duplicate(), "pick": "", "card": ""}
+
+
+func reward_picked(id: String, card: String) -> void:
+	_reward["pick"] = id
+	_reward["card"] = card
+	data["rewards"].append({"wave": int(data["waves"].size()) + 1, "offer": _reward["offer"], "pick": id, "card": card})
 
 
 func card_chosen(card: String) -> void:
 	_wave["card"] = card
 
 
-func lap(q: float, coverage: float, precision: float) -> void:
-	_wave["laps"].append({"t": snappedf(t, 0.01), "q": snappedf(q, 0.001), "cov": snappedf(coverage, 0.001), "pre": snappedf(precision, 0.001)})
+func lap(q: float, coverage: float, precision: float, gold: bool = false, units: int = 1) -> void:
+	var l: Dictionary = {"t": snappedf(t, 0.01), "q": snappedf(q, 0.001), "cov": snappedf(coverage, 0.001), "pre": snappedf(precision, 0.001)}
+	if gold:
+		l["gold"] = true
+	if units != 1:
+		l["units"] = units
+	_wave["laps"].append(l)
 
 
 func lap_missed(coverage: float) -> void:
@@ -93,7 +118,7 @@ func new_unit(u: Dictionary, wave: int) -> void:
 		"id": _next_id, "side": u["side"], "role": u["role"], "q": snappedf(float(u["q"]), 0.001),
 		"wave_born": wave, "wave_died": 0, "dmg_dealt": 0.0, "dmg_taken": 0.0, "kills": 0,
 		"battle_time": 0.0, "idle_danger": 0.0, "_streak": 0.0, "_flagged": false,
-		"home_x": 0.0, "row": u["row"],
+		"home_x": 0.0, "row": u["row"], "gold": bool(u.get("gold", false)),
 	}
 
 
@@ -171,8 +196,10 @@ func check_bounds(units: Array, w: float, h: float, wave: int) -> void:
 
 # ---------------------------------------------------------------- まとめ
 
-func finish(result: String, wave: int, base_hp: int, alive_ids: Array) -> Dictionary:
+func finish(result: String, wave: int, base_hp: int, alive_ids: Array, deck: Array = [], mods: Dictionary = {}) -> Dictionary:
 	data["result"] = result
+	data["deck_final"] = deck.duplicate()
+	data["mods"] = mods.duplicate()
 	data["wave_reached"] = wave
 	data["base_hp"] = base_hp
 	data["duration"] = snappedf(t, 0.01)
