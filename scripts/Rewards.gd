@@ -17,7 +17,7 @@ const CATEGORY_NAME := {"instant": "すぐ効く", "card": "カード強化", "r
 
 # max：何回まで取れるか
 const LIST := {
-	"spring": {"name": "癒やしの泉", "cat": "instant", "rarity": "common", "max": 99, "desc": "仲間全員を\n全回復する"},
+	"spring": {"name": "癒やしの泉", "cat": "instant", "rarity": "common", "max": 99, "desc": "仲間全員を\n全回復する\n陣地HP +2"},
 	"wall": {"name": "城壁の修理", "cat": "instant", "rarity": "common", "max": 99, "desc": "陣地HP +4"},
 	"drill": {"name": "剣士の鍛錬", "cat": "card", "rarity": "common", "max": 2, "desc": "剣士の\nHP +40%\n足の速さ +20%\n（重ねがけ可）"},
 	"book": {"name": "大魔導の書", "cat": "card", "rarity": "rare", "max": 1, "desc": "魔導士の\n攻撃 +30%\n範囲 +50%"},
@@ -25,7 +25,7 @@ const LIST := {
 	"twin": {"name": "二刀の陣", "cat": "rule", "rarity": "rare", "max": 1, "desc": "三角を描くと\n剣士が2体出る\n（1体は70%の強さ）"},
 	"blessing": {"name": "完璧の祝福", "cat": "rule", "rarity": "legend", "max": 1, "desc": "「完璧！」で\n描くと\n同じ仲間が\nもう1体出る"},
 	"aura": {"name": "盾の加護", "cat": "combo", "rarity": "common", "max": 1, "desc": "守護者がいる間\n弓兵と魔導士の\n攻撃 +40%"},
-	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+25%"},
+	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+10%"},
 	"recruit": {"name": "援軍の契約", "cat": "deck", "rarity": "common", "max": 99, "desc": "デッキに\n好きなカードを\n1枚足す"},
 	"select": {"name": "選抜", "cat": "deck", "rarity": "common", "max": 99, "desc": "デッキから\n好きなカードを\n1枚抜く"},
 	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが2倍\nただし\n陣地HP -6"},

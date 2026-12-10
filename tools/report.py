@@ -296,6 +296,21 @@ def report(games):
         tot_bt = sum(u["battle_time"] for u in idle)
         tot_idle = sum(u["idle_danger"] for u in idle)
         L.append(f"仲間が戦闘にいた時間のうち、敵が迫っているのに何もしていなかった割合：**{pct(tot_idle / tot_bt if tot_bt else None)}**\n")
+    # 出番のなかった仲間：戦場に 20秒以上いて、与えたダメージが 30 未満
+    L.append("**出番のなかった仲間**：戦場に 20秒以上いたのに、与えたダメージが 30 未満だった割合（味方が強すぎて先に倒し切った・届かなかった、など）\n")
+    rows = []
+    for name, gs in [("自動プレイ（ランダムに選ぶ）", rnd), ("人", human)]:
+        c = collections.defaultdict(lambda: [0, 0])
+        for g in gs:
+            for u in g["units"]:
+                if u["battle_time"] >= 20:
+                    c[u["role"]][1] += 1
+                    if u["dmg_dealt"] < 30:
+                        c[u["role"]][0] += 1
+        if c:
+            rows.append([name] + [pct(c[k][0] / c[k][1]) + few(c[k][1]) if c[k][1] else "-" for k in CARDS])
+    if rows:
+        L.append(table(["", *[CARD_NAME[k] for k in CARDS]], rows) + "\n")
     leaks = [l for g in sim for l in g["leaks"]]
     if leaks:
         xs = collections.Counter(bucket_x(l["x"]) for l in leaks)

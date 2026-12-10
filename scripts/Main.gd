@@ -25,7 +25,7 @@ const PERFECT_Q := 0.85
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
 # 敵がウェーブごとに強くなる割合（HP と攻撃）。8ウェーブ目は 1 + 7 × これ 倍
-const ENEMY_GROWTH := 0.22
+const ENEMY_GROWTH := 0.48
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
@@ -310,6 +310,7 @@ func _pick_reward(i: int) -> void:
 		"spring":
 			for u in allies:
 				u["hp"] = u["max_hp"]
+			base_hp = mini(BASE_HP_MAX, base_hp + 2)
 		"wall":
 			base_hp = mini(BASE_HP_MAX, base_hp + 4)
 		"pact":
@@ -678,7 +679,7 @@ func _dyn_atk(u: Dictionary) -> float:
 	if int(mods.get("aura", 0)) > 0 and (role == "archer" or role == "mage") and guardian_alive:
 		f *= 1.4
 	if int(mods.get("formation", 0)) > 0 and String(u["row"]) == "back":
-		f *= 1.25
+		f *= 1.1
 	return f
 
 
@@ -819,6 +820,11 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	var pos: Vector2 = u["pos"]
 	var aggro: float = 320.0 if is_ally else maxf(140.0, float(u["range"]) + 40.0)
+	# 前衛は出すぎない：持ち場から縦に 200 以内の敵だけに向かう。後衛（弓兵・魔導士）が撃つ間を作るため。
+	# 以前は前衛も 320 まで走っていき、足の速い剣士が後衛の届く前に敵を倒し切っていた
+	# （人のプレイ 2回で、弓兵・魔導士の全員がほぼダメージ 0）
+	if is_ally and String(u["row"]) == "front":
+		aggro = 200.0
 	# 守りの陣形：前衛は持ち場の近くまで来た敵にしか向かわない（後衛が先に撃てるように）
 	if is_ally and String(u["row"]) == "front" and int(mods.get("formation", 0)) > 0:
 		aggro = 160.0
