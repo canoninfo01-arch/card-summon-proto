@@ -24,8 +24,12 @@ const PERFECT_Q := 0.85
 # 「完璧！」で描いたとき、この確率で金色の仲間が出る（強さ GOLD_MULT 倍）。上手く描くほど当たりを引ける
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
-# 敵がウェーブごとに強くなる割合（HP と攻撃）。8ウェーブ目は 1 + 7 × これ 倍
-const ENEMY_GROWTH := 0.48
+# 難しさ。growth は敵がウェーブごとに強くなる割合（HP と攻撃。8ウェーブ目は 1 + 7 × これ 倍）、
+# draw_time は描く時間（秒）。ふつうは「普通」の腕前で 6〜8 割勝てるように、やさしいは「下手」でも 4 割ほど勝てるように合わせた
+const DIFFICULTIES := {
+	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.34, "draw_time": 9.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.48, "draw_time": 7.0},
+}
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
@@ -92,6 +96,8 @@ var telemetry := Telemetry.new()
 var last_record: Dictionary = {}
 # 自動プレイ（tools/sim.gd）のときは画面用の演出を省く
 var sim_mode: bool = false
+var difficulty: String = "normal"
+var diff_buttons: Array[Button] = []
 var sim_meta: Dictionary = {}
 
 var ui_root: Control
@@ -111,7 +117,7 @@ func _ready() -> void:
 	rng.randomize()
 	_load_font()
 	_build_ui()
-	_new_game()
+	_show_title()
 
 
 func _load_font() -> void:
@@ -171,7 +177,7 @@ func _build_ui() -> void:
 	retry_button.position = Vector2(115, 330)
 	retry_button.size = Vector2(160, 64)
 	retry_button.add_theme_font_size_override("font_size", 24)
-	retry_button.pressed.connect(_new_game)
+	retry_button.pressed.connect(_show_title)
 	ui_root.add_child(retry_button)
 
 	# 遊んだ記録を JSON でクリップボードに写す（人のプレイも自動プレイと同じ集計にかけるため）
@@ -182,6 +188,21 @@ func _build_ui() -> void:
 	copy_button.add_theme_font_size_override("font_size", 18)
 	copy_button.pressed.connect(_on_copy_pressed)
 	ui_root.add_child(copy_button)
+
+	# タイトル：難しさを選ぶ
+	var keys: Array = DIFFICULTIES.keys()
+	for i in keys.size():
+		var key: String = keys[i]
+		var d: Dictionary = DIFFICULTIES[key]
+		var b := Button.new()
+		b.text = "%s\n%s" % [d["name"], d["desc"]]
+		b.position = Vector2(65, 330.0 + float(i) * 140.0)
+		b.size = Vector2(260, 120)
+		b.add_theme_font_size_override("font_size", 20)
+		b.pressed.connect(_on_difficulty_pressed.bind(key))
+		b.visible = false
+		ui_root.add_child(b)
+		diff_buttons.append(b)
 
 
 func _make_label(pos: Vector2, sz: Vector2, fsize: int, align: HorizontalAlignment) -> Label:
@@ -218,12 +239,37 @@ func _popup(text: String, col: Color) -> void:
 
 
 func _update_top() -> void:
+	if phase == "title":
+		top_label.text = ""
+		return
 	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size()]
 
 
 # ---------------------------------------------------------------- 進行
 
+func _show_title() -> void:
+	phase = "title"
+	_set_cards_visible(false)
+	_set_sub_visible(false)
+	retry_button.visible = false
+	copy_button.visible = false
+	timer_label.text = ""
+	count_label.text = ""
+	preview_label.text = "図形をなぞって仲間を呼び、\n8つのウェーブを守り切ろう"
+	msg_label.text = "難しさを選んでね"
+	for b in diff_buttons:
+		b.visible = true
+
+
+func _on_difficulty_pressed(key: String) -> void:
+	difficulty = key
+	_new_game()
+
+
 func _new_game() -> void:
+	for b in diff_buttons:
+		b.visible = false
+	preview_label.text = ""
 	wave = 0
 	base_hp = BASE_HP_MAX
 	allies.clear()
@@ -243,7 +289,7 @@ func _new_game() -> void:
 	retry_button.visible = false
 	copy_button.visible = false
 	msg_label.text = ""
-	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true)}
+	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty}
 	meta.merge(sim_meta, true)
 	telemetry.start_game(meta)
 	_next_wave()
@@ -432,7 +478,7 @@ func _start_draw() -> void:
 	tracing = false
 	lap_q.clear()
 	pending.clear()
-	draw_total = DRAW_TIME + 1.5 * float(mods.get("sand", 0))
+	draw_total = float(DIFFICULTIES[difficulty]["draw_time"]) + 1.5 * float(mods.get("sand", 0))
 	draw_time_left = draw_total
 	count_label.text = "召喚 0"
 
@@ -685,7 +731,7 @@ func _dyn_atk(u: Dictionary) -> float:
 
 func _make_enemy(kind: String) -> Dictionary:
 	var e: Dictionary = ENEMIES[kind]
-	var mult: float = 1.0 + ENEMY_GROWTH * float(wave - 1)
+	var mult: float = 1.0 + float(DIFFICULTIES[difficulty]["growth"]) * float(wave - 1)
 	var hp: float = float(e["hp"]) * mult
 	var u: Dictionary = {
 		"side": 1, "role": kind, "letter": e["letter"], "color": e["color"], "q": 1.0,

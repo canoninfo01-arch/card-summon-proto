@@ -327,6 +327,12 @@ def report(games):
         L.append(f"{len(human)} ゲーム、勝率 {pct(rate([is_win(g) for g in human]))}、正確さの平均 {pct(statistics.mean(qs) if qs else None)}、"
                  f"1回の描画で描けた回数の平均 {statistics.mean(laps) if laps else 0:.1f}\n")
         L.append("ボットの腕前（tools/sim.gd の SKILLS）は、この数字に近いものを「普通」に合わせ直す。\n")
+        DIFF_NAME = {"easy": "やさしい", "normal": "ふつう"}
+        for d in DIFF_NAME:
+            hd = [g for g in human if g["meta"].get("difficulty", "normal") == d]
+            if hd:
+                L.append(f"- 難しさ「{DIFF_NAME[d]}」：{len(hd)} ゲーム、勝率 {pct(rate([is_win(g) for g in hd]))}")
+        L.append("")
         for sk in SKILLS:
             bq = [l["q"] for g in sim if g["meta"]["bot_skill"] == sk for w in g["waves"] for l in w["laps"]]
             if bq and qs:

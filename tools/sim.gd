@@ -8,6 +8,7 @@ extends SceneTree
 #   --seed   : 乱数の種の起点（同じ値なら同じ結果になる）
 #   --strategies : 回す選び方をカンマ区切りで絞る（例：--strategies=random）
 #   --skills : 回す腕前をカンマ区切りで絞る（例：--skills=普通,下手）
+#   --difficulty : 難しさ（normal / easy。省略時 normal）
 #
 # ボットは「腕前」と「カードの選び方」の組み合わせ。
 #   腕前：なぞった線のぶれ（px）と、7秒で描ける回数。人の記録が集まったら、それに合わせて直す
@@ -52,6 +53,7 @@ const MAX_STEPS := 80000  # 1ゲームの上限（30fps で約22分）。超え�
 
 var main: Node
 var started: bool = false
+var difficulty: String = "normal"
 var rng := RandomNumberGenerator.new()
 
 
@@ -63,6 +65,7 @@ func _process(_delta: float) -> bool:
 	var games: int = int(args.get("games", "20"))
 	var out_path: String = String(args.get("out", "sim_out/games.jsonl"))
 	var seed0: int = int(args.get("seed", "1"))
+	difficulty = String(args.get("difficulty", "normal"))
 	if not out_path.is_absolute_path():
 		out_path = ProjectSettings.globalize_path("res://" + out_path)
 	DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
@@ -107,6 +110,7 @@ func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 	seed(s)
 	rng.seed = s
 	main.get("rng").seed = s + 7
+	main.set("difficulty", difficulty)
 	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "seed": s})
 	main.call("_new_game")
 	var sk: Dictionary = SKILLS[skill]
@@ -122,6 +126,8 @@ func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 			main.call("_on_card_pressed", idx)
 			var diff: Dictionary = SHAPE_DIFF[String(main.get("chosen"))]
 			var n_laps: int = maxi(1, rng.randi_range(int(laps[0]), int(laps[1])) + int(diff["laps"]))
+			# 描く時間が長い難しさでは、そのぶん多めになぞれる（7秒で n 周なら 9秒でおよそ 1.3n 周）
+			n_laps = maxi(1, roundi(float(n_laps) * float(main.get_script().get_script_constant_map()["DIFFICULTIES"][difficulty]["draw_time"]) / 7.0))
 			for k in n_laps:
 				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(diff["err"])))
 			main.call("_end_draw")

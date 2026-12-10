@@ -45,7 +45,15 @@ func _process(_delta: float) -> bool:
 		push_error("Main の _ready が走っていない")
 		quit(1)
 		return false
-	# 2. ゲームを3回、最後まで回す（正確さを変えながら）
+	# 2. タイトル画面から難しさを選んで始まるか
+	if String(main.get("phase")) != "title":
+		push_error("最初がタイトル画面になっていない: " + String(main.get("phase")))
+		ok = false
+	main.call("_on_difficulty_pressed", "easy")
+	if String(main.get("phase")) == "title" or String(main.get("difficulty")) != "easy":
+		push_error("難しさを選んでも始まらない")
+		ok = false
+	# 3. ゲームを3回、最後まで回す（正確さを変えながら）
 	var games: int = 0
 	var steps: int = 0
 	var draws: int = 0
