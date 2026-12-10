@@ -226,6 +226,45 @@ func finish(result: String, wave: int, base_hp: int, alive_ids: Array, deck: Arr
 	return data
 
 
+# 「記録をコピー」用に短くした記録。units を「列名＋行の配列」にして、数字の桁も減らす。
+# 元の形には tools/report.py の expand() で戻す
+const LAP_COLS := ["t", "q", "cov", "pre", "gold", "units"]
+const COMPACT_COLS := ["id", "role", "q", "gold", "wave_born", "wave_died", "alive", "battle_time", "dmg_dealt", "dmg_taken", "kills", "idle_danger", "home_x", "row"]
+
+
+static func compact(rec: Dictionary) -> Dictionary:
+	var out: Dictionary = rec.duplicate(true)
+	var rows: Array = []
+	for u in rec.get("units", []):
+		var r: Array = []
+		for c in COMPACT_COLS:
+			var v: Variant = u.get(c, 0)
+			match c:
+				"q":
+					v = snappedf(float(v), 0.01)
+				"gold", "alive":
+					v = 1 if bool(v) else 0
+				"battle_time", "idle_danger":
+					v = snappedf(float(v), 0.1)
+				"dmg_dealt", "dmg_taken", "home_x":
+					v = int(roundf(float(v)))
+				"row":
+					v = String(v).left(1)
+			r.append(v)
+		rows.append(r)
+	out["units"] = {"cols": COMPACT_COLS, "rows": rows}
+	# なぞった1周ずつも [t, q, cov, pre, gold, units] の配列にする
+	for w in out.get("waves", []):
+		var laps: Array = []
+		for l in w.get("laps", []):
+			laps.append([snappedf(float(l.get("t", 0.0)), 0.1), snappedf(float(l.get("q", 0.0)), 0.01),
+				snappedf(float(l.get("cov", 0.0)), 0.01), snappedf(float(l.get("pre", 0.0)), 0.01),
+				1 if bool(l.get("gold", false)) else 0, int(l.get("units", 1))])
+		w["laps"] = laps
+	out["compact"] = 1
+	return out
+
+
 func _add(table: Dictionary, a: String, b: String, v: float) -> void:
 	if not table.has(a):
 		table[a] = {}

@@ -22,7 +22,7 @@ const LIST := {
 	"drill": {"name": "剣士の鍛錬", "cat": "card", "rarity": "common", "max": 2, "desc": "剣士の\nHP +40%\n足の速さ +20%\n（重ねがけ可）"},
 	"book": {"name": "大魔導の書", "cat": "card", "rarity": "rare", "max": 1, "desc": "魔導士の\n攻撃 +30%\n範囲 +50%"},
 	"sand": {"name": "時の砂", "cat": "rule", "rarity": "common", "max": 2, "desc": "描ける時間\n+1.5秒"},
-	"twin": {"name": "二刀の陣", "cat": "rule", "rarity": "rare", "max": 1, "desc": "三角を描くと\n剣士が2体出る\n（1体は70%の強さ）"},
+	"twin": {"name": "二刀の陣", "cat": "rule", "rarity": "rare", "max": 1, "desc": "三角を完璧に描くと\n剣士が2体出る\n（どちらも70%の強さ）"},
 	"blessing": {"name": "完璧の祝福", "cat": "rule", "rarity": "legend", "max": 1, "desc": "「完璧！」で\n描くと\n同じ仲間が\nもう1体出る"},
 	"aura": {"name": "盾の加護", "cat": "combo", "rarity": "common", "max": 1, "desc": "守護者がいる間\n弓兵と魔導士の\n攻撃 +40%"},
 	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+10%"},

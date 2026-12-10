@@ -73,6 +73,15 @@ func _process(_delta: float) -> bool:
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
 	print("draws=%d steps=%d games=%d" % [draws, steps, games])
+	# 4. 「記録をコピー」の詰めた形が、元より短く、仲間の数が変わらないか
+	var rec: Dictionary = main.get("last_record")
+	var full: String = JSON.stringify(rec)
+	var small: String = JSON.stringify(main.get("Telemetry").compact(rec))
+	var back: Dictionary = JSON.parse_string(small)
+	print("record full=%d compact=%d" % [full.length(), small.length()])
+	if small.length() >= full.length() or (back["units"]["rows"] as Array).size() != (rec["units"] as Array).size():
+		push_error("記録の詰め方がおかしい")
+		ok = false
 	if games < 3:
 		push_error("ゲームが最後まで進まなかった")
 		ok = false

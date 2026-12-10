@@ -36,8 +36,34 @@ def load(paths):
             for line in f:
                 line = line.strip()
                 if line:
-                    games.append(json.loads(line))
+                    games.append(expand(json.loads(line)))
     return games
+
+
+def expand(g):
+    """「記録をコピー」の詰めた形（units が cols + rows）を、1体1辞書の形に戻す"""
+    us = g.get("units")
+    if isinstance(us, dict) and "cols" in us:
+        rows = []
+        for r in us["rows"]:
+            u = dict(zip(us["cols"], r))
+            u["gold"] = bool(u.get("gold"))
+            u["alive"] = bool(u.get("alive"))
+            u["row"] = {"f": "front", "b": "back"}.get(u.get("row"), u.get("row"))
+            u["side"] = 0
+            rows.append(u)
+        g["units"] = rows
+    if g.get("compact"):
+        for w in g.get("waves", []):
+            laps = []
+            for l in w.get("laps", []):
+                if isinstance(l, list):
+                    d = dict(zip(["t", "q", "cov", "pre", "gold", "units"], l))
+                    d["gold"] = bool(d["gold"])
+                    l = d
+                laps.append(l)
+            w["laps"] = laps
+    return g
 
 
 def pct(x):
@@ -327,7 +353,7 @@ def report(games):
         L.append(f"{len(human)} ゲーム、勝率 {pct(rate([is_win(g) for g in human]))}、正確さの平均 {pct(statistics.mean(qs) if qs else None)}、"
                  f"1回の描画で描けた回数の平均 {statistics.mean(laps) if laps else 0:.1f}\n")
         L.append("ボットの腕前（tools/sim.gd の SKILLS）は、この数字に近いものを「普通」に合わせ直す。\n")
-        DIFF_NAME = {"easy": "やさしい", "normal": "ふつう"}
+        DIFF_NAME = {"easy": "やさしい", "normal": "ふつう", "hard": "むずかしい"}
         for d in DIFF_NAME:
             hd = [g for g in human if g["meta"].get("difficulty", "normal") == d]
             if hd:

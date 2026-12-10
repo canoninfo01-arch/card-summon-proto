@@ -25,10 +25,11 @@ const PERFECT_Q := 0.85
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
 # 難しさ。growth は敵がウェーブごとに強くなる割合（HP と攻撃。8ウェーブ目は 1 + 7 × これ 倍）、
-# draw_time は描く時間（秒）。ふつうは「普通」の腕前で 6〜8 割勝てるように、やさしいは「下手」でも 4 割ほど勝てるように合わせた
+# draw_time は描く時間（秒）。自動プレイで、やさしいは「下手」が約4割、ふつうは「普通」が約8割、むずかしいは「上手い」が約6割勝てるように合わせた
 const DIFFICULTIES := {
 	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.34, "draw_time": 9.0},
 	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.48, "draw_time": 7.0},
+	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.55, "draw_time": 6.0},
 }
 
 const CARDS := {
@@ -196,8 +197,8 @@ func _build_ui() -> void:
 		var d: Dictionary = DIFFICULTIES[key]
 		var b := Button.new()
 		b.text = "%s\n%s" % [d["name"], d["desc"]]
-		b.position = Vector2(65, 330.0 + float(i) * 140.0)
-		b.size = Vector2(260, 120)
+		b.position = Vector2(65, 300.0 + float(i) * 120.0)
+		b.size = Vector2(260, 105)
 		b.add_theme_font_size_override("font_size", 20)
 		b.pressed.connect(_on_difficulty_pressed.bind(key))
 		b.visible = false
@@ -528,7 +529,8 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	var perfect: bool = q >= PERFECT_Q
 	var gold: bool = perfect and rng.randf() < GOLD_CHANCE
 	var made: Array = []
-	if chosen == "striker" and int(mods.get("twin", 0)) > 0:
+	# 二刀の陣：「完璧！」で描けたときだけ剣士が2体（どちらも 70% の強さ）。前は毎回2体で、仲間が増えすぎた
+	if chosen == "striker" and perfect and int(mods.get("twin", 0)) > 0:
 		made.append(_make_ally(chosen, q, gold, 0.7))
 		made.append(_make_ally(chosen, q, false, 0.7))
 	else:
@@ -648,7 +650,8 @@ func _game_over(win: bool) -> void:
 
 
 func _on_copy_pressed() -> void:
-	DisplayServer.clipboard_set(JSON.stringify(last_record))
+	# 仲間が多いと記録が長くなり、チャットに貼ると途中で切れるので、詰めた形で写す（tools/report.py が元に戻す）
+	DisplayServer.clipboard_set(JSON.stringify(Telemetry.compact(last_record)))
 	copy_button.text = "コピーした"
 	get_tree().create_timer(1.5).timeout.connect(func() -> void: copy_button.text = "記録をコピー")
 
