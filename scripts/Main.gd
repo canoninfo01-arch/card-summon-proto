@@ -25,7 +25,7 @@ const PERFECT_Q := 0.85
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
 # 敵がウェーブごとに強くなる割合（HP と攻撃）。8ウェーブ目は 1 + 7 × これ 倍
-const ENEMY_GROWTH := 0.25
+const ENEMY_GROWTH := 0.22
 
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
@@ -35,7 +35,7 @@ const CARDS := {
 	"mage": {"name": "魔導士", "letter": "魔", "shape": "circle", "shape_name": "円", "desc": "遠距離・範囲\n群れに強い", "diff": "易しい",
 		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 12.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"archer": {"name": "弓兵", "letter": "弓", "shape": "bolt", "shape_name": "稲妻", "desc": "遠距離・単体\n射手に強い", "diff": "ふつう",
-		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 13.0, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
+		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 11.5, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "何でも強い\n数は出にくい", "diff": "難しい",
 		"color": Color(1.0, 0.85, 0.2), "hp": 200.0, "atk": 22.0, "range": 120.0, "speed": 50.0, "cd": 1.3, "splash": 35.0, "taunt": false, "radius": 17.0, "row": "mid"},
 }
