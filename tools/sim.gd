@@ -122,6 +122,8 @@ func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 			(rec["anomalies"] as Array).append({"type": "timeout", "wave": int(main.get("wave"))})
 			return rec
 		if String(main.get("phase")) == "deal":
+			# 道具は見えたら使えるだけ使う（召喚の前に。1ターン1枚まで）
+			main.call("debug_use_items")
 			var idx: int = _choose(main.get("hand"), String(main.get("next_wave_type")), strat)
 			var laps: Array = sk["laps"]
 			main.call("_on_card_pressed", idx)
@@ -190,16 +192,27 @@ func _choose_sub(kind: String, options: Array, deck: Array, strat: String) -> in
 
 
 func _choose(hand: Array, wave_type: String, strat: String) -> int:
+	# 選べるのは一番下の段の召喚カードだけ。同じカードが並んでいたら★の多い方
+	var grid: Array = main.get("grid")
+	var cand: Array = []
+	for i in hand.size():
+		if hand[i] != "" and not main.call("is_item", hand[i]):
+			cand.append(i)
+	if cand.is_empty():
+		return 0
+	var want: Array = []
 	if strat == "counter":
-		for card in COUNTER[wave_type]:
-			var i: int = hand.find(card)
-			if i != -1:
-				return i
+		want = COUNTER[wave_type]
 	elif strat.begins_with("only_"):
-		var i: int = hand.find(strat.substr(5))
-		if i != -1:
-			return i
-	return rng.randi_range(0, hand.size() - 1)
+		want = [strat.substr(5)]
+	for card in want:
+		var best: int = -1
+		for i in cand:
+			if hand[i] == card and (best == -1 or int(grid[i][0]["star"]) > int(grid[best][0]["star"])):
+				best = i
+		if best != -1:
+			return best
+	return cand[rng.randi_range(0, cand.size() - 1)]
 
 
 func _parse_args() -> Dictionary:

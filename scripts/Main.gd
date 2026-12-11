@@ -26,11 +26,12 @@ const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
 # 難しさ。growth は敵がウェーブごとに強くなる割合（HP と攻撃。8ウェーブ目は 1 + 7 × これ 倍）、
 # draw_time は描く時間（秒）。開発者本人の腕前をボットの「普通」と置いて（tools/sim.gd の SKILLS）、自動プレイで
+# （マスと道具の試作版で、道具と合体のぶん敵を強めた）
 # やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
 const DIFFICULTIES := {
-	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.47, "draw_time": 9.0},
-	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.54, "draw_time": 7.0},
-	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.63, "draw_time": 6.0},
+	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.53, "draw_time": 9.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.63, "draw_time": 7.0},
+	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.69, "draw_time": 6.0},
 }
 
 const CARDS := {
@@ -60,7 +61,20 @@ const WAVE_TYPES := {
 	"mixed": "混成の波（全部来る）",
 }
 
-const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon"]
+const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon", "heal", "bomb", "peek"]
+# 道具（呪文）カード。1ターンにできるのは「道具1枚＋召喚1回」。道具を使ってもターンは終わらない。
+# 一番下の段に召喚カードが1枚もないときだけ、道具をもう1枚使える（召喚カードを落とすため）
+const ITEMS := {
+	"heal": {"name": "癒やしの薬", "letter": "薬", "color": Color(0.5, 1.0, 0.6), "desc": "仲間を全回復\n陣地HP +1"},
+	"bomb": {"name": "爆弾", "letter": "爆", "color": Color(1.0, 0.55, 0.3), "desc": "このウェーブの\n敵のHP -40%"},
+	"peek": {"name": "遠見の鏡", "letter": "鏡", "color": Color(0.8, 0.7, 1.0), "desc": "上の段が\n2ターン見える"},
+}
+# カードは 3×3 のマスに並び、一番下の段だけが見える。使った列は上から落ちてくる。
+# 一番下の段で同じ召喚カード（同じ★）が隣り合うと自動で合体して★が1つ上がる（★3まで）。★ごとの強さの倍率
+const GRID_COLS := 3
+const GRID_ROWS := 3
+const STAR_MAX := 3
+const STAR_MULT := [1.0, 1.0, 1.4, 1.9]
 const ROW_Y := {"front": 610.0, "mid": 655.0, "back": 700.0}
 
 var phase: String = ""
@@ -76,7 +90,13 @@ var spawn_timer: float = 0.0
 var deck: Array = []  # 今のデッキ（報酬で足し引きする）。draw_pile / discard / hand はこの中身が回っている
 var draw_pile: Array = []
 var discard: Array = []
-var hand: Array = []
+var hand: Array = []  # 一番下の段のカード id（空き列は ""）。grid から作る
+var grid: Array = []  # 列ごとのカード。[0] が一番下。カードは {"id", "star", "n"（合体に使った枚数）}
+var chosen_star: int = 1
+var bomb_wave: int = -1
+var peek_turns: int = 0
+var item_used_turn: bool = false
+var hidden_buttons: Array[Button] = []
 var next_wave_type: String = ""
 var chosen: String = ""
 var draw_time_left: float = 0.0
@@ -153,12 +173,24 @@ func _build_ui() -> void:
 
 	for i in 3:
 		var b := Button.new()
-		b.position = Vector2(10.0 + float(i) * 127.0, 300.0)
-		b.size = Vector2(116, 200)
+		b.position = Vector2(10.0 + float(i) * 127.0, 332.0)
+		b.size = Vector2(116, 180)
 		b.add_theme_font_size_override("font_size", 16)
 		b.pressed.connect(_on_card_pressed.bind(i))
 		ui_root.add_child(b)
 		card_buttons.append(b)
+
+	# マスの上の2段（ふだんは裏向き。遠見の鏡を使うと見える）。hidden_buttons[列 * 2 + 段 - 1]
+	for i in GRID_COLS:
+		for r in range(1, GRID_ROWS):
+			var hb := Button.new()
+			hb.position = Vector2(10.0 + float(i) * 127.0, 332.0 - float(r) * 35.0)
+			hb.size = Vector2(116, 31)
+			hb.disabled = true
+			hb.add_theme_font_size_override("font_size", 14)
+			hb.visible = false
+			ui_root.add_child(hb)
+			hidden_buttons.append(hb)
 
 	# デッキに足す・抜くカードを選ぶボタン（5種類）
 	for i in 5:
@@ -225,6 +257,9 @@ func _make_label(pos: Vector2, sz: Vector2, fsize: int, align: HorizontalAlignme
 func _set_cards_visible(v: bool) -> void:
 	for b in card_buttons:
 		b.visible = v
+	if not v:
+		for hb in hidden_buttons:
+			hb.visible = false
 
 
 func _popup(text: String, col: Color) -> void:
@@ -280,6 +315,12 @@ func _new_game() -> void:
 	pending.clear()
 	spawn_queue.clear()
 	hand.clear()
+	grid = []
+	for i in GRID_COLS:
+		grid.append([])
+	chosen_star = 1
+	bomb_wave = -1
+	peek_turns = 0
 	discard.clear()
 	deck = DECK.duplicate()
 	draw_pile = deck.duplicate()
@@ -403,7 +444,7 @@ func _on_sub_pressed(i: int) -> void:
 		elif discard.has(c):
 			discard.erase(c)
 		else:
-			hand.erase(c)
+			_remove_from_grid(c)
 	telemetry.reward_picked(sub_kind, c)
 	_after_reward()
 
@@ -427,30 +468,119 @@ func _update_reward_label() -> void:
 		var n: int = mods[id]
 		names.append(String(Rewards.LIST[id]["name"]) + ("×%d" % n if n > 1 else ""))
 	var counts: Array = []
-	for c in CARDS:
+	for c in CARDS.keys() + ITEMS.keys():
 		if deck.count(c) > 0:
-			counts.append("%s%d" % [CARDS[c]["letter"], deck.count(c)])
+			counts.append("%s%d" % [_card_info(c)["letter"], deck.count(c)])
 	reward_label.text = "報酬：" + ("、".join(names) if not names.is_empty() else "なし") + "\nデッキ：" + " ".join(counts)
 
 
 func _deal() -> void:
-	discard.append_array(hand)
-	hand.clear()
-	for i in 3:
-		if draw_pile.is_empty():
-			draw_pile = discard.duplicate()
-			discard.clear()
-			draw_pile.shuffle()
-		hand.append(draw_pile.pop_back())
+	var merges: int = _refill_grid()
 	phase = "deal"
-	for i in 3:
-		var c: Dictionary = CARDS[hand[i]]
-		card_buttons[i].text = "%s\n\n%s\n\n%s\n\n描く：%s\n（%s）" % [c["name"], c["letter"], c["desc"], c["shape_name"], c["diff"]]
-		card_buttons[i].add_theme_color_override("font_color", c["color"])
-	_set_cards_visible(true)
+	item_used_turn = false
 	telemetry.wave_dealt(wave, next_wave_type, hand)
+	telemetry.merged(merges)
 	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
-	msg_label.text = "カードを1枚選ぶ"
+	msg_label.text = ("合体！\n" if merges > 0 else "") + "召喚1枚＋道具1枚まで"
+	_render_grid()
+
+
+static func is_item(id: String) -> bool:
+	return ITEMS.has(id)
+
+
+func _card_info(id: String) -> Dictionary:
+	return ITEMS[id] if ITEMS.has(id) else CARDS[id]
+
+
+func _draw_card() -> String:
+	if draw_pile.is_empty():
+		draw_pile = discard.duplicate()
+		discard.clear()
+		draw_pile.shuffle()
+	if draw_pile.is_empty():
+		return ""
+	return draw_pile.pop_back()
+
+
+# 空いたところに上から落とし、一番下の段で隣り合う同じカードを合体させる（合体で空いたらまた落とす）。合体した回数を返す
+func _refill_grid() -> int:
+	var merges: int = 0
+	while true:
+		for col in GRID_COLS:
+			while (grid[col] as Array).size() < GRID_ROWS:
+				var id: String = _draw_card()
+				if id == "":
+					break
+				grid[col].append({"id": id, "star": 1, "n": 1})
+		var merged: bool = false
+		for col in GRID_COLS - 1:
+			if (grid[col] as Array).is_empty() or (grid[col + 1] as Array).is_empty():
+				continue
+			var a: Dictionary = grid[col][0]
+			var b: Dictionary = grid[col + 1][0]
+			if is_item(a["id"]) or a["id"] != b["id"] or int(a["star"]) != int(b["star"]) or int(a["star"]) >= STAR_MAX:
+				continue
+			a["star"] = int(a["star"]) + 1
+			a["n"] = int(a["n"]) + int(b["n"])
+			(grid[col + 1] as Array).pop_front()
+			merges += 1
+			merged = true
+			break
+		if not merged:
+			break
+	_sync_hand()
+	return merges
+
+
+func _sync_hand() -> void:
+	hand.clear()
+	for col in GRID_COLS:
+		hand.append(String(grid[col][0]["id"]) if not (grid[col] as Array).is_empty() else "")
+
+
+func _remove_from_grid(id: String) -> void:
+	for col in GRID_COLS:
+		for k in (grid[col] as Array).size():
+			var card: Dictionary = grid[col][k]
+			if card["id"] != id:
+				continue
+			if int(card["n"]) > 1:
+				card["n"] = int(card["n"]) - 1
+				card["star"] = maxi(1, int(card["star"]) - 1)
+			else:
+				(grid[col] as Array).remove_at(k)
+			_sync_hand()
+			return
+
+
+func _stars(n: int) -> String:
+	return "★".repeat(n) if n > 1 else ""
+
+
+func _render_grid() -> void:
+	for i in GRID_COLS:
+		var b: Button = card_buttons[i]
+		if (grid[i] as Array).is_empty():
+			b.visible = false
+		else:
+			var card: Dictionary = grid[i][0]
+			var c: Dictionary = _card_info(card["id"])
+			if is_item(card["id"]):
+				b.text = "道具\n%s\n\n%s\n\n%s%s" % [c["name"], c["letter"], c["desc"], "" if can_use_item() else "\n\n（次のターン）"]
+			else:
+				b.text = "%s %s\n\n%s\n\n%s\n\n描く：%s（%s）" % [c["name"], _stars(int(card["star"])), c["letter"], c["desc"], c["shape_name"], c["diff"]]
+			b.add_theme_color_override("font_color", c["color"])
+			b.visible = true
+		for r in range(1, GRID_ROWS):
+			var hb: Button = hidden_buttons[i * (GRID_ROWS - 1) + r - 1]
+			hb.visible = (grid[i] as Array).size() > r
+			if hb.visible:
+				if peek_turns > 0:
+					var hc: Dictionary = grid[i][r]
+					hb.text = "%s %s" % [_card_info(hc["id"])["name"], _stars(int(hc["star"]))]
+				else:
+					hb.text = "？"
 
 
 func _on_card_pressed(i: int) -> void:
@@ -458,18 +588,62 @@ func _on_card_pressed(i: int) -> void:
 		if i < reward_offer.size():
 			_pick_reward(i)
 		return
-	if phase != "deal":
+	if phase != "deal" or i >= GRID_COLS or (grid[i] as Array).is_empty():
 		return
-	chosen = hand[i]
-	telemetry.card_chosen(chosen)
+	var card: Dictionary = grid[i][0]
+	if is_item(card["id"]):
+		if can_use_item():
+			_use_item(i)
+		return
+	(grid[i] as Array).pop_front()
+	for k in int(card["n"]):
+		discard.append(card["id"])
+	chosen = card["id"]
+	chosen_star = int(card["star"])
+	if peek_turns > 0:
+		peek_turns -= 1
+	_sync_hand()
+	telemetry.card_chosen(chosen, chosen_star)
 	_start_draw()
+
+
+# このターンに道具を使えるか（1枚まで。召喚カードが見えていないときは例外）
+func can_use_item() -> bool:
+	if not item_used_turn:
+		return true
+	for id in hand:
+		if id != "" and not is_item(id):
+			return false
+	return true
+
+
+func _use_item(i: int) -> void:
+	item_used_turn = true
+	var card: Dictionary = (grid[i] as Array).pop_front()
+	var id: String = card["id"]
+	discard.append(id)
+	match id:
+		"heal":
+			for u in allies:
+				u["hp"] = u["max_hp"]
+			base_hp = mini(BASE_HP_MAX, base_hp + 1)
+		"bomb":
+			bomb_wave = wave
+		"peek":
+			peek_turns = 2
+	telemetry.item_used(id)
+	_popup(String(ITEMS[id]["name"]) + "を使った", ITEMS[id]["color"])
+	var merges: int = _refill_grid()
+	msg_label.text = ("合体！\n" if merges > 0 else "") + "召喚を1枚選ぶ"
+	telemetry.merged(merges)
+	_render_grid()
 
 
 func _start_draw() -> void:
 	phase = "draw"
 	_set_cards_visible(false)
 	var c: Dictionary = CARDS[chosen]
-	preview_label.text = "%sの魔法陣を、何度もなぞれ\n速さ→数／正確さ→強さ" % c["name"]
+	preview_label.text = "%s%sの魔法陣を、何度もなぞれ\n速さ→数／正確さ→強さ" % [c["name"], (" " + _stars(chosen_star)) if chosen_star > 1 else ""]
 	msg_label.text = ""
 	var poly: PackedVector2Array = Shapes.polyline(c["shape"])
 	guide_poly_px = PackedVector2Array()
@@ -531,13 +705,14 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	var gold: bool = perfect and rng.randf() < GOLD_CHANCE
 	var made: Array = []
 	# 二刀の陣：「完璧！」で描けたときだけ剣士が2体（どちらも 70% の強さ）。前は毎回2体で、仲間が増えすぎた
+	var sm: float = STAR_MULT[chosen_star]
 	if chosen == "striker" and perfect and int(mods.get("twin", 0)) > 0:
-		made.append(_make_ally(chosen, q, gold, 0.7))
-		made.append(_make_ally(chosen, q, false, 0.7))
+		made.append(_make_ally(chosen, q, gold, 0.7 * sm))
+		made.append(_make_ally(chosen, q, false, 0.7 * sm))
 	else:
-		made.append(_make_ally(chosen, q, gold))
+		made.append(_make_ally(chosen, q, gold, sm))
 	if perfect and int(mods.get("blessing", 0)) > 0:
-		made.append(_make_ally(chosen, q, false))
+		made.append(_make_ally(chosen, q, false, sm))
 	pending.append_array(made)
 	telemetry.lap(q, cov, float(r["precision"]), gold, made.size())
 	var u: Dictionary = made[0]
@@ -737,6 +912,8 @@ func _make_enemy(kind: String) -> Dictionary:
 	var e: Dictionary = ENEMIES[kind]
 	var mult: float = 1.0 + float(DIFFICULTIES[difficulty]["growth"]) * float(wave - 1)
 	var hp: float = float(e["hp"]) * mult
+	if bomb_wave == wave:
+		hp *= 0.6
 	var u: Dictionary = {
 		"side": 1, "role": kind, "letter": e["letter"], "color": e["color"], "q": 1.0,
 		"pos": Vector2(rng.randf_range(30.0, W - 30.0), 100.0), "home": Vector2.ZERO,
@@ -1043,10 +1220,33 @@ func debug_choose(i: int) -> void:
 
 # カードを選び、お手本に noise px のぶれを足した線を laps 回なぞったことにする
 func debug_auto_draw(card_index: int, noise: float, laps: int) -> void:
-	_on_card_pressed(card_index)
+	debug_use_items()
+	_on_card_pressed(debug_summon_index(card_index))
 	for i in laps:
 		var t := PackedVector2Array()
 		for gp in guide_pts:
 			t.append(gp + Vector2(rng.randf_range(-noise, noise), rng.randf_range(-noise, noise)))
 		_finish_lap(t)
 	_end_draw()
+
+
+# 一番下の段の道具を、使えるだけ使う（テスト・自動プレイ用）
+func debug_use_items() -> void:
+	for guard in 20:
+		var idx: int = -1
+		for i in hand.size():
+			if hand[i] != "" and is_item(hand[i]):
+				idx = i
+				break
+		if idx == -1 or not can_use_item():
+			return
+		_on_card_pressed(idx)
+
+
+# 一番下の段の召喚カードのうち k 番目（数を超えたら回す）の列
+func debug_summon_index(k: int) -> int:
+	var idx: Array = []
+	for i in hand.size():
+		if hand[i] != "" and not is_item(hand[i]):
+			idx.append(i)
+	return idx[k % idx.size()] if not idx.is_empty() else 0

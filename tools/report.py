@@ -345,6 +345,24 @@ def report(games):
         far = [l for l in leaks if l["nearest_ally"] > 150]
         L.append(f"　そのうち、一番近い仲間が 150px 以上離れていた（誰も止めに行かなかった）もの：{len(far)} 体（{pct(len(far) / len(leaks))}）\n")
 
+    # ------------------------------------------------ マスと道具
+    gw = [w for g in sim for w in g["waves"]]
+    if any("merges" in w or "items" in w for w in gw):
+        L.append("## マスと道具\n")
+        L.append("- **合体**：同じ召喚カードが一番下の段で隣り合うと★が上がる。**道具**：1ターン1枚まで（ボットは見えたら使う）\n")
+        stars = collections.Counter(w.get("star", 1) for w in gw if w["card"])
+        tot = sum(stars.values()) or 1
+        L.append(f"1ゲームの合体回数の平均 {sum(w.get('merges', 0) for w in gw) / max(1, len(sim)):.1f}。召喚したカードの★：" +
+                 "、".join(f"★{k} {pct(stars[k] / tot)}" for k in sorted(stars)) + "\n")
+        ITEM_NAME = {"heal": "癒やしの薬", "bomb": "爆弾", "peek": "遠見の鏡"}
+        rows = []
+        for it, nm in ITEM_NAME.items():
+            used = [is_win(g) for g in sim if any(it in w.get("items", []) for w in g["waves"][:EARLY + 2])]
+            not_used = [is_win(g) for g in sim if not any(it in w.get("items", []) for w in g["waves"][:EARLY + 2])]
+            n_use = sum(w.get("items", []).count(it) for w in gw)
+            rows.append([nm, f"{n_use / max(1, len(sim)):.1f}", signed(rate(used) - rate(not_used)) if used and not_used else "-", len(used)])
+        L.append(table(["道具", "1ゲームで使った回数", "序盤（4ウェーブまで）に使った時の勝率差", "使ったゲーム数"], rows) + "\n")
+
     # ------------------------------------------------ 7. 人のプレイ
     if human:
         L.append("## 7. 人のプレイ\n")

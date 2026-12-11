@@ -70,7 +70,7 @@ static func _available(id: String, ctx: Dictionary) -> bool:
 		"recruit":
 			return not addable(ctx["deck"]).is_empty()
 		"select":
-			return (ctx["deck"] as Array).size() > DECK_MIN
+			return summon_count(ctx["deck"]) > DECK_MIN
 	return true
 
 
@@ -103,10 +103,19 @@ static func addable(deck: Array) -> Array:
 	return out
 
 
+# デッキの召喚カードの枚数（道具カードは数えない）
+static func summon_count(deck: Array) -> int:
+	var n: int = 0
+	for c in deck:
+		if c in ["guardian", "striker", "mage", "archer", "dragon"]:
+			n += 1
+	return n
+
+
 # デッキから抜けるカード（種類ごと）
 static func removable(deck: Array) -> Array:
 	var out: Array = []
-	if deck.size() <= DECK_MIN:
+	if summon_count(deck) <= DECK_MIN:
 		return out
 	for c in ["guardian", "striker", "mage", "archer", "dragon"]:
 		if deck.has(c):

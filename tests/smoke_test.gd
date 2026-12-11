@@ -73,7 +73,23 @@ func _process(_delta: float) -> bool:
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
 	print("draws=%d steps=%d games=%d" % [draws, steps, games])
-	# 4. 「記録をコピー」の詰めた形が、元より短く、仲間の数が変わらないか
+	# 4. マス：一番下で同じカードが隣り合うと合体して★2、道具を使うと上から落ちてくる
+	main.set("draw_pile", [])
+	main.set("discard", [])
+	main.set("grid", [[{"id": "mage", "star": 1, "n": 1}], [{"id": "mage", "star": 1, "n": 1}], [{"id": "heal", "star": 1, "n": 1}, {"id": "archer", "star": 1, "n": 1}]])
+	var merges: int = main.call("_refill_grid")
+	var g: Array = main.get("grid")
+	print("grid merges=%d hand=%s" % [merges, str(main.get("hand"))])
+	if merges != 1 or int(g[0][0]["star"]) != 2 or int(g[0][0]["n"]) != 2 or not (g[1] as Array).is_empty():
+		push_error("合体がおかしい")
+		ok = false
+	main.set("phase", "deal")
+	main.call("_on_card_pressed", 2)  # 道具（癒やしの薬）を使う → 弓兵が落ちてくる
+	if String(main.get("hand")[2]) != "archer" or String(main.get("phase")) != "deal":
+		push_error("道具を使ったあとの落下がおかしい: " + str(main.get("hand")))
+		ok = false
+
+	# 5. 「記録をコピー」の詰めた形が、元より短く、仲間の数が変わらないか
 	var rec: Dictionary = main.get("last_record")
 	var full: String = JSON.stringify(rec)
 	var small: String = JSON.stringify(main.get("Telemetry").compact(rec))

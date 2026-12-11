@@ -77,8 +77,21 @@ func reward_picked(id: String, card: String) -> void:
 	data["rewards"].append({"wave": int(data["waves"].size()) + 1, "offer": _reward["offer"], "pick": id, "card": card})
 
 
-func card_chosen(card: String) -> void:
+func card_chosen(card: String, star: int = 1) -> void:
 	_wave["card"] = card
+	if star > 1:
+		_wave["star"] = star
+
+
+func item_used(id: String) -> void:
+	if not _wave.has("items"):
+		_wave["items"] = []
+	_wave["items"].append(id)
+
+
+func merged(n: int) -> void:
+	if n > 0:
+		_wave["merges"] = int(_wave.get("merges", 0)) + n
 
 
 func lap(q: float, coverage: float, precision: float, gold: bool = false, units: int = 1) -> void:
