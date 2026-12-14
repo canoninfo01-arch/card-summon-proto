@@ -112,6 +112,17 @@ func lap_missed(coverage: float) -> void:
 	_wave["misses"] = int(_wave["misses"]) + 1
 
 
+# お店で買った品物（戻したら -1）
+func goods_bought(id: String, n: int = 1) -> void:
+	if _wave.is_empty():
+		return
+	var d: Dictionary = _wave.get("goods", {})
+	d[id] = int(d.get(id, 0)) + n
+	if int(d[id]) <= 0:
+		d.erase(id)
+	_wave["goods"] = d
+
+
 # ボスが技を使った回数（技ごと）
 func boss_skill(id: String) -> void:
 	if _wave.is_empty():

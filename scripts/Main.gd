@@ -72,6 +72,19 @@ const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage",
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
 # 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
 const COIN_INCOME := 14
+# お店のカード以外の品物（試作）。コインの使い道を増やし、「描ける分だけ全部買う」以外の選び方を作る
+#   sand   ：このウェーブだけ描く時間 +1秒（1つのお店で 2回まで、2回目は 1コイン高い）
+#   train  ：お店ごとに選ばれた1種類の仲間を、ずっと攻撃 +20%（1つのお店で 1回）
+#   repair ：陣地HP +3（1つのお店で 1回）
+const GOODS := {
+	"sand": {"name": "時の砂", "price": 2, "max": 2},
+	"train": {"name": "鍛える", "price": 4, "max": 1},
+	"repair": {"name": "陣地の修理", "price": 2, "max": 1},
+}
+const GOODS_ORDER := ["sand", "train", "repair"]
+const TRAIN_STEP := 0.2
+const SAND_STEP := 1.0
+const REPAIR_HP := 3
 # ボスの技：順番・長さ（秒）・説明。技と技のあいだは BOSS_REST 秒休む
 const BOSS_SKILLS := [
 	{"id": "summon", "time": 0.6, "text": "大鬼が子分を呼んだ！"},
@@ -80,7 +93,7 @@ const BOSS_SKILLS := [
 ]
 const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
-const INTEREST_MAX := 3
+const INTEREST_MAX := 5
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
 const FINE_MULT := 1.3  # 上物の強さ
@@ -115,6 +128,12 @@ var queue: Array = []  # 買ったカード（描く順）。{"id", "fine", "pri
 var queue_i: int = 0  # 今描いているカードの番号
 var rerolls: int = 0
 var shop_interest: int = 0
+var goods_bought: Dictionary = {}  # このお店で買った品物の数
+var train_role: String = ""  # このお店で鍛えられる仲間の種類
+var train: Dictionary = {}  # 鍛えた回数（仲間の種類ごと、ずっと続く）
+var shop_time_bonus: float = 0.0  # 時の砂で増えた、このウェーブの描く時間
+var history: Array = []  # このお店で買った順（「1枚戻す」で戻すため）。{"type": "card"} か {"type": "goods", "id"}
+var goods_buttons: Array = []
 var card_times: Array = []  # 人が1枚描くのにかかった秒数（目安の表示に使う）
 var last_lap_left: float = 0.0
 var queue_label: Label
@@ -208,7 +227,7 @@ func _build_ui() -> void:
 	for i in 5:
 		var b := Button.new()
 		b.position = Vector2(8.0 + float(i) * 76.0, 300.0)
-		b.size = Vector2(70, 150)
+		b.size = Vector2(70, 112)
 		b.add_theme_font_size_override("font_size", 15)
 		b.pressed.connect(_on_sub_pressed.bind(i))
 		b.visible = false
@@ -217,7 +236,11 @@ func _build_ui() -> void:
 
 	# お店の操作
 	# 前列の仲間（y 610、半径 最大 18 ほど）に重ならないよう、ボタンの下端は 584 まで
-	queue_label = _make_label(Vector2(10, 456), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in GOODS_ORDER.size():
+		var gb: Button = _make_button("", Vector2(10.0 + float(i) * 127.0, 418), Vector2(116, 42), _shop_buy_goods.bind(GOODS_ORDER[i]))
+		gb.add_theme_font_size_override("font_size", 13)
+		goods_buttons.append(gb)
+	queue_label = _make_label(Vector2(10, 462), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
 	reroll_button = _make_button("入れ替え", Vector2(10, 528), Vector2(116, 56), _shop_reroll)
 	undo_button = _make_button("1枚戻す", Vector2(137, 528), Vector2(116, 56), _shop_undo)
 	start_button = _make_button("描き始める", Vector2(264, 528), Vector2(116, 56), _shop_start)
@@ -272,6 +295,8 @@ func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Butt
 
 func _set_shop_visible(v: bool) -> void:
 	for c in [queue_label, reroll_button, undo_button, start_button]:
+		c.visible = v
+	for c in goods_buttons:
 		c.visible = v
 	if not v:
 		_set_sub_visible(false)
@@ -358,6 +383,8 @@ func _new_game() -> void:
 	discard.clear()
 	deck = DECK.duplicate()
 	coins = 0
+	train = {}
+	shop_time_bonus = 0.0
 	queue.clear()
 	shop_offer.clear()
 	card_times.clear()
@@ -468,7 +495,7 @@ func _open_sub(id: String) -> void:
 		var c: Dictionary = CARDS[sub_options[i]]
 		b.visible = true
 		b.disabled = false  # お店で売り切れ・コイン不足で押せなくなった状態が残らないように
-		b.text = "%s\n\n%s\n\n今%d枚" % [c["name"], c["letter"], deck.count(sub_options[i])]
+		b.text = "%s\n%s\n今%d枚" % [c["name"], c["letter"], deck.count(sub_options[i])]
 		b.add_theme_color_override("font_color", c["color"])
 
 
@@ -528,6 +555,11 @@ func _deal() -> void:
 	coins += COIN_INCOME + shop_interest
 	rerolls = 0
 	queue.clear()
+	history.clear()
+	goods_bought = {}
+	shop_time_bonus = 0.0
+	var roles: Array = CARDS.keys()
+	train_role = roles[rng.randi_range(0, roles.size() - 1)]
 	var total: int = 0
 	for k in SHOPS:
 		total += int(SHOPS[k]["weight"])
@@ -563,7 +595,7 @@ func _stock_shop() -> void:
 
 # 今の描く時間（時の砂を含む）
 func _draw_seconds() -> float:
-	return float(DIFFICULTIES[difficulty]["draw_time"]) + 1.5 * float(mods.get("sand", 0))
+	return float(DIFFICULTIES[difficulty]["draw_time"]) + 1.5 * float(mods.get("sand", 0)) + shop_time_bonus
 
 
 func _render_shop() -> void:
@@ -580,10 +612,10 @@ func _render_shop() -> void:
 		var c: Dictionary = CARDS[o["id"]]
 		b.visible = true
 		if bool(o["sold"]):
-			b.text = "%s\n\n%s\n\n買った" % [c["name"], c["letter"]]
+			b.text = "%s\n%s\n買った" % [c["name"], c["letter"]]
 			b.disabled = true
 		else:
-			b.text = "%s\n%s\n%s\n%dコイン\n残り%d" % [c["name"], c["letter"], "上物" if bool(o["fine"]) else "", int(o["price"]), int(o["stock"])]
+			b.text = "%s\n%s\n%s%dコイン\n残り%d" % [c["name"], c["letter"], "上物\n" if bool(o["fine"]) else "", int(o["price"]), int(o["stock"])]
 			b.disabled = int(o["price"]) > coins
 		b.add_theme_color_override("font_color", c["color"])
 	var letters: Array = []
@@ -601,7 +633,21 @@ func _render_shop() -> void:
 	var cost: int = REROLL_COST + rerolls
 	reroll_button.text = "入れ替え\n%dコイン" % cost
 	reroll_button.disabled = coins < cost
-	undo_button.disabled = queue.is_empty()
+	undo_button.disabled = history.is_empty()
+	for i in GOODS_ORDER.size():
+		var gid: String = GOODS_ORDER[i]
+		var gb: Button = goods_buttons[i]
+		var label: String = String(GOODS[gid]["name"])
+		match gid:
+			"sand":
+				label += " +1秒"
+			"train":
+				label = "%sを鍛える" % String(CARDS[train_role]["name"])
+			"repair":
+				label += " +%d" % REPAIR_HP
+		var left: int = int(GOODS[gid]["max"]) - int(goods_bought.get(gid, 0))
+		gb.text = label + "\n" + ("%dコイン" % _goods_price(gid) if left > 0 else "買った")
+		gb.disabled = not _goods_can_buy(gid)
 
 
 func _shop_buy(i: int) -> void:
@@ -614,11 +660,55 @@ func _shop_buy(i: int) -> void:
 	o["stock"] = int(o["stock"]) - 1
 	o["sold"] = int(o["stock"]) <= 0
 	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
+	history.append({"type": "card"})
 	_render_shop()
 
 
+func _goods_price(id: String) -> int:
+	return int(GOODS[id]["price"]) + int(goods_bought.get(id, 0))
+
+
+func _goods_can_buy(id: String) -> bool:
+	if int(goods_bought.get(id, 0)) >= int(GOODS[id]["max"]):
+		return false
+	if id == "repair" and base_hp >= BASE_HP_MAX:
+		return false
+	return coins >= _goods_price(id)
+
+
+func _shop_buy_goods(id: String) -> void:
+	if phase != "shop" or not _goods_can_buy(id):
+		return
+	var price: int = _goods_price(id)
+	coins -= price
+	goods_bought[id] = int(goods_bought.get(id, 0)) + 1
+	history.append({"type": "goods", "id": id, "price": price})
+	_apply_goods(id, 1)
+	telemetry.goods_bought(id)
+	_render_shop()
+
+
+func _apply_goods(id: String, sign: int) -> void:
+	match id:
+		"sand":
+			shop_time_bonus += SAND_STEP * float(sign)
+		"train":
+			train[train_role] = int(train.get(train_role, 0)) + sign
+		"repair":
+			base_hp = clampi(base_hp + REPAIR_HP * sign, 0, BASE_HP_MAX)
+
+
 func _shop_undo() -> void:
-	if phase != "shop" or queue.is_empty():
+	if phase != "shop" or history.is_empty():
+		return
+	var h: Dictionary = history.pop_back()
+	if String(h["type"]) == "goods":
+		var gid: String = h["id"]
+		coins += int(h["price"])
+		goods_bought[gid] = int(goods_bought.get(gid, 0)) - 1
+		_apply_goods(gid, -1)
+		telemetry.goods_bought(gid, -1)
+		_render_shop()
 		return
 	var q: Dictionary = queue.pop_back()
 	coins += int(q["price"])
@@ -982,8 +1072,8 @@ func _refresh_all() -> void:
 func _dyn_atk(u: Dictionary) -> float:
 	if int(u["side"]) != 0:
 		return 1.0
-	var f: float = 1.0
 	var role: String = u["role"]
+	var f: float = 1.0 + TRAIN_STEP * float(train.get(role, 0))
 	if int(mods.get("aura", 0)) > 0 and (role == "archer" or role == "mage") and guardian_alive:
 		f *= 1.4
 	if int(mods.get("formation", 0)) > 0 and String(u["row"]) == "back":

@@ -42,6 +42,13 @@ const PACE := {"上手い": 0.8, "普通": 1.0, "下手": 1.4}
 const SHAPE_TIME := {"guardian": 1.0, "striker": 1.0, "mage": 1.0, "archer": 1.0, "dragon": 1.4}
 # 何枚買うか：just（自分のペースぴったり）／ over（2枚ぶん買いすぎ）／ under（2枚ぶん控えめ）
 const BUY_POLICIES := ["just", "over", "under"]
+# 品物（時の砂・鍛える・陣地の修理）の買い方。--goods で選ぶ（省略時 smart）
+#   none ：品物は買わない（カードだけ）
+#   time ：先に時の砂を買える分買い、伸びた時間に合わせてカードを買う
+#   train：先に「鍛える」を買う
+#   save ：6ウェーブ目までは利子が最大（25コイン以上）になるよう貯め、7・8ウェーブ目にまとめて使う
+#   smart：カードを買ったあと、余ったコインで 修理（陣地HP 14以下）→ 鍛える → 時の砂＋カード
+const GOODS_POLICIES := ["none", "time", "train", "save", "smart"]
 
 const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
@@ -100,30 +107,34 @@ func _process(_delta: float) -> bool:
 	var t0: int = Time.get_ticks_msec()
 	var n: int = 0
 	var stuck_games: int = 0
+	var goods_pols: Array = ["smart"]
+	if args.has("goods"):
+		goods_pols = Array(String(args["goods"]).split(","))
 	var skills: Array = SKILLS.keys()
 	if args.has("skills"):
 		skills = Array(String(args["skills"]).split(","))
 	for skill in skills:
 		for strat in strategies:
-			for i in games:
-				var s: int = seed0 * 100000 + n
-				var rec: Dictionary = _play(skill, strat, REWARD_STRATS[n % REWARD_STRATS.size()], BUY_POLICIES[(n / REWARD_STRATS.size()) % BUY_POLICIES.size()], s)
-				f.store_line(JSON.stringify(rec))
-				if (rec["anomalies"] as Array).size() > 0:
-					stuck_games += 1
-				n += 1
+			for gpol in goods_pols:
+				for i in games:
+					var s: int = seed0 * 100000 + n
+					var rec: Dictionary = _play(skill, strat, REWARD_STRATS[n % REWARD_STRATS.size()], BUY_POLICIES[(n / REWARD_STRATS.size()) % BUY_POLICIES.size()], s, gpol)
+					f.store_line(JSON.stringify(rec))
+					if (rec["anomalies"] as Array).size() > 0:
+						stuck_games += 1
+					n += 1
 	f.close()
 	print("sim: %d ゲーム / %.1f 秒 / 異常のあったゲーム %d → %s" % [n, float(Time.get_ticks_msec() - t0) / 1000.0, stuck_games, out_path])
 	quit(0)
 	return false
 
 
-func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int) -> Dictionary:
+func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int, gpol: String = "smart") -> Dictionary:
 	seed(s)
 	rng.seed = s
 	main.get("rng").seed = s + 7
 	main.set("difficulty", difficulty)
-	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "bot_buy": bpol, "seed": s})
+	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "bot_buy": bpol, "bot_goods": gpol, "seed": s})
 	main.call("_new_game")
 	var sk: Dictionary = SKILLS[skill]
 	var steps: int = 0
@@ -133,7 +144,7 @@ func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int) -
 			(rec["anomalies"] as Array).append({"type": "timeout", "wave": int(main.get("wave"))})
 			return rec
 		if String(main.get("phase")) == "shop":
-			_shop(skill, strat, bpol)
+			_shop(skill, strat, bpol, gpol)
 			_draw_queue(skill, sk)
 		elif String(main.get("phase")) == "deal":
 			var idx: int = _choose(main.get("hand"), String(main.get("next_wave_type")), strat)
@@ -156,13 +167,53 @@ func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int) -
 
 
 # お店で買う。自分のペースで描き切れる枚数（の見込み）まで、選び方の好みの順に買う
-func _shop(skill: String, strat: String, bpol: String) -> void:
+func _goods(id: String) -> bool:
+	if not main.has_method("_shop_buy_goods") or not bool(main.call("_goods_can_buy", id)):
+		return false
+	main.call("_shop_buy_goods", id)
+	return true
+
+
+func _shop(skill: String, strat: String, bpol: String, gpol: String = "smart") -> void:
 	var pace: float = PACE[skill]
+	var w: int = int(main.get("wave"))
+	var keep: int = 0  # 残しておきたいコイン
+	if gpol != "none" and int(main.get("base_hp")) <= 8:
+		_goods("repair")
+	match gpol:
+		"time":
+			if int(main.get("coins")) >= 2 + 8:
+				_goods("sand")
+			if int(main.get("coins")) >= 3 + 8:
+				_goods("sand")
+		"train":
+			_goods("train")
+		"save":
+			if w >= 7:
+				_goods("sand")
+				_goods("sand")
+				_goods("train")
+			else:
+				keep = mini(25, int(main.get("coins")) - 6)  # カード3枚ぶん（6コイン）は使う
+	_buy_cards(pace, strat, bpol, keep)
+	if gpol == "smart":
+		if int(main.get("base_hp")) <= 14:
+			_goods("repair")
+		_goods("train")
+		# 時の砂を買って、伸びた1秒でもう1枚描く
+		if int(main.get("coins")) >= 2 + 2 and _goods("sand"):
+			_buy_cards(pace, strat, bpol, 0)
+	main.call("_shop_start")
+
+
+func _buy_cards(pace: float, strat: String, bpol: String, keep: int) -> void:
 	var target: float = float(main.call("_draw_seconds")) - 0.4
 	if bpol == "over":
 		target += 2.0 * pace
 	elif bpol == "under":
 		target -= 2.0 * pace
+	for q in main.get("queue"):
+		target -= pace * float(SHAPE_TIME[String(q["id"])])
 	var want: Array = []
 	if strat == "counter":
 		want = COUNTER[String(main.get("next_wave_type"))]
@@ -182,7 +233,7 @@ func _shop(skill: String, strat: String, bpol: String) -> void:
 		var offer: Array = main.get("shop_offer")
 		var cand: Array = []
 		for i in offer.size():
-			if not bool(offer[i]["sold"]) and int(offer[i]["price"]) <= int(main.get("coins")):
+			if not bool(offer[i]["sold"]) and int(offer[i]["price"]) <= int(main.get("coins")) - keep:
 				cand.append(i)
 		# 「〇〇ばかり」は本当にそのカードしか買わない。棚になければ、コインがあるうちは入れ替えて探す
 		if strat.begins_with("only_"):
@@ -211,7 +262,6 @@ func _shop(skill: String, strat: String, bpol: String) -> void:
 			break
 		used += dt
 		main.call("_shop_buy", pick)
-	main.call("_shop_start")
 
 
 # 買った順に描く。1枚ごとに、ペース × 図形の倍率 × ばらつき の秒数がかかる。時間を超えたら残りは描けない

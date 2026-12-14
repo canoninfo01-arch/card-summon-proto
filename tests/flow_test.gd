@@ -111,7 +111,13 @@ func _shop() -> void:
 			continue
 		main.call("_on_sub_pressed", i)
 		_check("お店で買ったあと")
-	if rng.randf() < 0.3 and not (main.get("queue") as Array).is_empty():
+	# 品物（時の砂・鍛える・陣地の修理）もときどき買う
+	if main.has_method("_shop_buy_goods"):
+		for gid in ["sand", "train", "repair"]:
+			if rng.randf() < 0.4:
+				main.call("_shop_buy_goods", gid)
+				_check("お店で品物を買ったあと")
+	if rng.randf() < 0.3 and not (main.get("history") as Array).is_empty() if main.get("history") != null else false:
 		main.call("_shop_undo")
 		_check("お店で1枚戻したあと")
 	main.call("_shop_start")
