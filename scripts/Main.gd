@@ -29,7 +29,7 @@ const GOLD_MULT := 1.5
 # やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
 const DIFFICULTIES := {
 	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.47, "draw_time": 9.0},
-	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.49, "draw_time": 7.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.53, "draw_time": 7.0},
 	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.63, "draw_time": 6.0},
 }
 
@@ -486,7 +486,7 @@ func _open_sub(id: String) -> void:
 	sub_kind = id
 	sub_options = Rewards.addable(deck) if id == "recruit" else Rewards.removable(deck)
 	_set_cards_visible(false)
-	msg_label.text = "デッキに足すカードを選ぶ" if id == "recruit" else "デッキから抜くカードを選ぶ"
+	msg_label.text = "品ぞろえに増やすカードを選ぶ\n（お店に並びやすくなる）" if id == "recruit" else "品ぞろえから減らすカードを選ぶ\n（お店に並びにくくなる）"
 	for i in 5:
 		var b: Button = sub_buttons[i]
 		if i >= sub_options.size():
@@ -544,7 +544,7 @@ func _update_reward_label() -> void:
 	for c in CARDS:
 		if deck.count(c) > 0:
 			counts.append("%s%d" % [CARDS[c]["letter"], deck.count(c)])
-	reward_label.text = "報酬：" + ("、".join(names) if not names.is_empty() else "なし") + "\nデッキ：" + " ".join(counts)
+	reward_label.text = "報酬：" + ("、".join(names) if not names.is_empty() else "なし") + "\n品ぞろえ（お店に並ぶ割合）：" + " ".join(counts)
 
 
 func _deal() -> void:
