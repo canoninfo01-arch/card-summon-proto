@@ -345,6 +345,29 @@ def report(games):
         far = [l for l in leaks if l["nearest_ally"] > 150]
         L.append(f"　そのうち、一番近い仲間が 150px 以上離れていた（誰も止めに行かなかった）もの：{len(far)} 体（{pct(len(far) / len(leaks))}）\n")
 
+    # ------------------------------------------------ お店（試作）
+    sw = [w for g in sim for w in g["waves"] if "shop" in w]
+    if sw:
+        SHOP_NAME = {"normal": "いつもの店", "bargain": "掘り出し市", "master": "名匠の店", "dragon": "竜の巣", "poor": "品薄の店"}
+        L.append("## お店と時間の配分（試作）\n")
+        L.append("- 何枚買うか：just＝自分のペースぴったり／over＝2枚ぶん買いすぎ／under＝2枚ぶん控えめ（ボットごとに順番に割り当て）\n")
+        rows = []
+        for pol in ["just", "over", "under"]:
+            gs = [g for g in sim if g["meta"].get("bot_buy") == pol]
+            ws = [w for g in gs for w in g["waves"] if "drawn" in w]
+            if gs and ws:
+                rows.append([pol, pct(rate([is_win(g) for g in gs])), f"{statistics.mean(len(w['bought']) for w in ws):.1f}",
+                             f"{statistics.mean(w['drawn'] for w in ws):.1f}", f"{statistics.mean(w['wasted'] for w in ws):.2f}",
+                             f"{statistics.mean(w['time_left'] for w in ws):.1f}秒", len(gs)])
+        L.append(table(["買い方", "勝率", "買った枚数", "描けた枚数", "描けずに消えた枚数", "余った時間", "ゲーム数"], rows) + "\n")
+        rows = []
+        for k, nm in SHOP_NAME.items():
+            ws = [w for w in sw if w["shop"] == k]
+            if ws:
+                rows.append([nm, pct(len(ws) / len(sw)), f"{statistics.mean(len(w.get('bought', [])) for w in ws):.1f}",
+                             f"{statistics.mean(w['base_dmg'] for w in ws):.2f}"])
+        L.append(table(["お店", "出た割合", "買った枚数", "そのウェーブの陣地ダメージ"], rows) + "\n")
+
     # ------------------------------------------------ 7. 人のプレイ
     if human:
         L.append("## 7. 人のプレイ\n")

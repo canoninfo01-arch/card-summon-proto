@@ -61,6 +61,21 @@ const WAVE_TYPES := {
 }
 
 const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon"]
+# ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
+# 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
+const COIN_INCOME := 11
+const INTEREST_MAX := 3
+const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
+const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
+const FINE_MULT := 1.3  # 上物の強さ
+# お店そのものの当たり外れ（weight は出やすさ、n は棚の数、stock は1つの棚に何枚あるか）
+const SHOPS := {
+	"normal": {"name": "いつもの店", "desc": "", "weight": 55, "n": 5, "stock": 2, "price": 0},
+	"bargain": {"name": "掘り出し市", "desc": "おっ！ 全部 1コイン安い", "weight": 14, "n": 5, "stock": 2, "price": -1},
+	"master": {"name": "名匠の店", "desc": "おっ！ 上物（1.3倍）ばかり。少し高い", "weight": 10, "n": 4, "stock": 2, "price": 1, "fine": true},
+	"dragon": {"name": "竜の巣", "desc": "おっ！ 竜が安く並んでいる", "weight": 8, "n": 5, "stock": 2, "price": 0, "dragons": 1},
+	"poor": {"name": "品薄の店", "desc": "品が少なく、割高…", "weight": 13, "n": 3, "stock": 1, "price": 1},
+}
 const ROW_Y := {"front": 610.0, "mid": 655.0, "back": 700.0}
 
 var phase: String = ""
@@ -77,6 +92,19 @@ var deck: Array = []  # 今のデッキ（報酬で足し引きする）。draw_
 var draw_pile: Array = []
 var discard: Array = []
 var hand: Array = []
+var coins: int = 0
+var shop_type: String = ""
+var shop_offer: Array = []  # {"id", "price", "fine", "stock", "sold"}
+var queue: Array = []  # 買ったカード（描く順）。{"id", "fine", "price", "slot"}
+var queue_i: int = 0  # 今描いているカードの番号
+var rerolls: int = 0
+var shop_interest: int = 0
+var card_times: Array = []  # 人が1枚描くのにかかった秒数（目安の表示に使う）
+var last_lap_left: float = 0.0
+var queue_label: Label
+var reroll_button: Button
+var undo_button: Button
+var start_button: Button
 var next_wave_type: String = ""
 var chosen: String = ""
 var draw_time_left: float = 0.0
@@ -171,6 +199,13 @@ func _build_ui() -> void:
 		ui_root.add_child(b)
 		sub_buttons.append(b)
 
+	# お店の操作
+	queue_label = _make_label(Vector2(10, 476), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
+	reroll_button = _make_button("入れ替え", Vector2(10, 548), Vector2(116, 56), _shop_reroll)
+	undo_button = _make_button("1枚戻す", Vector2(137, 548), Vector2(116, 56), _shop_undo)
+	start_button = _make_button("描き始める", Vector2(264, 548), Vector2(116, 56), _shop_start)
+	_set_shop_visible(false)
+
 	reward_label = _make_label(Vector2(10, 772), Vector2(370, 66), 13, HORIZONTAL_ALIGNMENT_LEFT)
 	reward_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 
@@ -205,6 +240,24 @@ func _build_ui() -> void:
 		b.visible = false
 		ui_root.add_child(b)
 		diff_buttons.append(b)
+
+
+func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.position = pos
+	b.size = sz
+	b.add_theme_font_size_override("font_size", 16)
+	b.pressed.connect(cb)
+	ui_root.add_child(b)
+	return b
+
+
+func _set_shop_visible(v: bool) -> void:
+	for c in [queue_label, reroll_button, undo_button, start_button]:
+		c.visible = v
+	if not v:
+		_set_sub_visible(false)
 
 
 func _make_label(pos: Vector2, sz: Vector2, fsize: int, align: HorizontalAlignment) -> Label:
@@ -244,7 +297,7 @@ func _update_top() -> void:
 	if phase == "title":
 		top_label.text = ""
 		return
-	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size()]
+	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体　%dコイン" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size(), coins]
 
 
 # ---------------------------------------------------------------- 進行
@@ -282,6 +335,10 @@ func _new_game() -> void:
 	hand.clear()
 	discard.clear()
 	deck = DECK.duplicate()
+	coins = 0
+	queue.clear()
+	shop_offer.clear()
+	card_times.clear()
 	draw_pile = deck.duplicate()
 	draw_pile.shuffle()
 	mods = {}
@@ -389,6 +446,9 @@ func _open_sub(id: String) -> void:
 
 
 func _on_sub_pressed(i: int) -> void:
+	if phase == "shop":
+		_shop_buy(i)
+		return
 	if phase != "reward_sub" or i >= sub_options.size():
 		return
 	var c: String = sub_options[i]
@@ -434,23 +494,162 @@ func _update_reward_label() -> void:
 
 
 func _deal() -> void:
-	discard.append_array(hand)
-	hand.clear()
-	for i in 3:
-		if draw_pile.is_empty():
-			draw_pile = discard.duplicate()
-			discard.clear()
-			draw_pile.shuffle()
-		hand.append(draw_pile.pop_back())
-	phase = "deal"
-	for i in 3:
-		var c: Dictionary = CARDS[hand[i]]
-		card_buttons[i].text = "%s\n\n%s\n\n%s\n\n描く：%s\n（%s）" % [c["name"], c["letter"], c["desc"], c["shape_name"], c["diff"]]
-		card_buttons[i].add_theme_color_override("font_color", c["color"])
-	_set_cards_visible(true)
-	telemetry.wave_dealt(wave, next_wave_type, hand)
+	# 試作：手札3枚の代わりにお店を開く
+	phase = "shop"
+	# 利子：持っているコイン 5枚ごとに +1（最大 +3）。買いすぎてコインを無駄にすると、次のウェーブの収入も減る
+	shop_interest = mini(INTEREST_MAX, coins / 5)
+	coins += COIN_INCOME + shop_interest
+	rerolls = 0
+	queue.clear()
+	var total: int = 0
+	for k in SHOPS:
+		total += int(SHOPS[k]["weight"])
+	var r: int = rng.randi_range(1, total)
+	for k in SHOPS:
+		r -= int(SHOPS[k]["weight"])
+		if r <= 0:
+			shop_type = k
+			break
+	_stock_shop()
+	var ids: Array = []
+	for o in shop_offer:
+		ids.append(o["id"])
+	telemetry.wave_dealt(wave, next_wave_type, ids)
+	telemetry.shop_opened(shop_type, coins)
 	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
-	msg_label.text = "カードを1枚選ぶ"
+	_set_shop_visible(true)
+	_render_shop()
+
+
+func _stock_shop() -> void:
+	var sh: Dictionary = SHOPS[shop_type]
+	shop_offer.clear()
+	for k in int(sh.get("dragons", 0)):
+		shop_offer.append({"id": "dragon", "price": 3, "fine": false, "stock": int(sh["stock"]), "sold": false})
+	while shop_offer.size() < int(sh["n"]):
+		var id: String = deck[rng.randi_range(0, deck.size() - 1)]
+		shop_offer.append({"id": id, "price": maxi(1, int(CARD_PRICE[id]) + int(sh["price"])), "fine": bool(sh.get("fine", false)), "stock": int(sh["stock"]), "sold": false})
+
+
+# 今の描く時間（時の砂を含む）
+func _draw_seconds() -> float:
+	return float(DIFFICULTIES[difficulty]["draw_time"]) + 1.5 * float(mods.get("sand", 0))
+
+
+func _render_shop() -> void:
+	var sh: Dictionary = SHOPS[shop_type]
+	msg_label.text = "%s\n%s" % [sh["name"], sh["desc"]] if String(sh["desc"]) != "" else String(sh["name"])
+	if shop_interest > 0:
+		msg_label.text += "\n（利子 +%dコイン）" % shop_interest
+	for i in sub_buttons.size():
+		var b: Button = sub_buttons[i]
+		if i >= shop_offer.size():
+			b.visible = false
+			continue
+		var o: Dictionary = shop_offer[i]
+		var c: Dictionary = CARDS[o["id"]]
+		b.visible = true
+		if bool(o["sold"]):
+			b.text = "%s\n\n%s\n\n買った" % [c["name"], c["letter"]]
+			b.disabled = true
+		else:
+			b.text = "%s\n%s\n%s\n%dコイン\n残り%d" % [c["name"], c["letter"], "上物" if bool(o["fine"]) else "", int(o["price"]), int(o["stock"])]
+			b.disabled = int(o["price"]) > coins
+		b.add_theme_color_override("font_color", c["color"])
+	var letters: Array = []
+	for q in queue:
+		letters.append(String(CARDS[q["id"]]["letter"]) + ("+" if bool(q["fine"]) else ""))
+	var line1: String = "描く順：" + ("→".join(letters) if not letters.is_empty() else "まだ買っていない") + "（%d枚）" % queue.size()
+	var line2: String = "描く時間 %.1f秒" % _draw_seconds()
+	if card_times.size() >= 3:
+		var avg: float = 0.0
+		for t in card_times:
+			avg += float(t)
+		avg /= float(card_times.size())
+		line2 += "　あなたのペースなら 約%d枚" % int((_draw_seconds() - 0.3) / avg)
+	queue_label.text = line1 + "\n" + line2
+	var cost: int = REROLL_COST + rerolls
+	reroll_button.text = "入れ替え\n%dコイン" % cost
+	reroll_button.disabled = coins < cost
+	undo_button.disabled = queue.is_empty()
+
+
+func _shop_buy(i: int) -> void:
+	if phase != "shop" or i >= shop_offer.size():
+		return
+	var o: Dictionary = shop_offer[i]
+	if bool(o["sold"]) or int(o["price"]) > coins:
+		return
+	coins -= int(o["price"])
+	o["stock"] = int(o["stock"]) - 1
+	o["sold"] = int(o["stock"]) <= 0
+	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
+	_render_shop()
+
+
+func _shop_undo() -> void:
+	if phase != "shop" or queue.is_empty():
+		return
+	var q: Dictionary = queue.pop_back()
+	coins += int(q["price"])
+	var slot: int = int(q["slot"])
+	if slot >= 0 and slot < shop_offer.size() and shop_offer[slot]["id"] == q["id"]:
+		shop_offer[slot]["stock"] = int(shop_offer[slot]["stock"]) + 1
+		shop_offer[slot]["sold"] = false
+	_render_shop()
+
+
+func _shop_reroll() -> void:
+	var cost: int = REROLL_COST + rerolls
+	if phase != "shop" or coins < cost:
+		return
+	coins -= cost
+	rerolls += 1
+	for q in queue:
+		q["slot"] = -1  # 入れ替えた後は、戻しても棚には戻らない（コインは戻る）
+	_stock_shop()
+	_render_shop()
+
+
+func _shop_start() -> void:
+	if phase != "shop":
+		return
+	_set_shop_visible(false)
+	var ids: Array = []
+	var cnt: Dictionary = {}
+	for q in queue:
+		ids.append(q["id"])
+		cnt[q["id"]] = int(cnt.get(q["id"], 0)) + 1
+	var top: String = ""
+	for id in cnt:
+		if top == "" or int(cnt[id]) > int(cnt[top]):
+			top = id
+	telemetry.shop_done(ids, coins, rerolls)
+	telemetry.card_chosen(top)
+	queue_i = 0
+	if queue.is_empty():
+		phase = "result"
+		phase_wait = 1.2
+		msg_label.text = "何も買わなかった…"
+		return
+	chosen = queue[0]["id"]
+	_start_draw()
+
+
+func _set_guide(id: String) -> void:
+	var poly: PackedVector2Array = Shapes.polyline(CARDS[id]["shape"])
+	guide_poly_px = PackedVector2Array()
+	for p in poly:
+		guide_poly_px.append(DRAW_CENTER + p * DRAW_RADIUS)
+	guide_pts = Shapes.sample(guide_poly_px, 8.0)
+
+
+func _update_draw_label() -> void:
+	var c: Dictionary = CARDS[chosen]
+	var nxt: String = ""
+	if queue_i + 1 < queue.size():
+		nxt = "　次：" + String(CARDS[queue[queue_i + 1]["id"]]["name"])
+	preview_label.text = "%s（%d/%d枚目）%s\n%sをなぞれ" % [c["name"], queue_i + 1, queue.size(), nxt, c["shape_name"]]
 
 
 func _on_card_pressed(i: int) -> void:
@@ -468,20 +667,16 @@ func _on_card_pressed(i: int) -> void:
 func _start_draw() -> void:
 	phase = "draw"
 	_set_cards_visible(false)
-	var c: Dictionary = CARDS[chosen]
-	preview_label.text = "%sの魔法陣を、何度もなぞれ\n速さ→数／正確さ→強さ" % c["name"]
 	msg_label.text = ""
-	var poly: PackedVector2Array = Shapes.polyline(c["shape"])
-	guide_poly_px = PackedVector2Array()
-	for p in poly:
-		guide_poly_px.append(DRAW_CENTER + p * DRAW_RADIUS)
-	guide_pts = Shapes.sample(guide_poly_px, 8.0)
+	_set_guide(chosen)
+	_update_draw_label()
 	trace = PackedVector2Array()
 	tracing = false
 	lap_q.clear()
 	pending.clear()
-	draw_total = float(DIFFICULTIES[difficulty]["draw_time"]) + 1.5 * float(mods.get("sand", 0))
+	draw_total = _draw_seconds()
 	draw_time_left = draw_total
+	last_lap_left = draw_total
 	count_label.text = "召喚 0"
 
 
@@ -517,7 +712,7 @@ func _add_trace_point(pos: Vector2) -> void:
 
 # 指を離したら1回分として採点する
 func _finish_lap(t: PackedVector2Array) -> void:
-	if phase != "draw" or lap_q.size() >= MAX_SUMMONS:
+	if phase != "draw" or queue_i >= queue.size():
 		return
 	var r: Dictionary = Shapes.score(t, guide_pts, TOL)
 	var cov: float = r["coverage"]
@@ -527,17 +722,23 @@ func _finish_lap(t: PackedVector2Array) -> void:
 		return
 	var q: float = r["quality"]
 	lap_q.append(q)
+	var fine: float = FINE_MULT if bool(queue[queue_i]["fine"]) else 1.0
+	if not sim_mode:
+		card_times.append(last_lap_left - draw_time_left)
+		if card_times.size() > 12:
+			card_times.pop_front()
+	last_lap_left = draw_time_left
 	var perfect: bool = q >= PERFECT_Q
 	var gold: bool = perfect and rng.randf() < GOLD_CHANCE
 	var made: Array = []
 	# 二刀の陣：「完璧！」で描けたときだけ剣士が2体（どちらも 70% の強さ）。前は毎回2体で、仲間が増えすぎた
 	if chosen == "striker" and perfect and int(mods.get("twin", 0)) > 0:
-		made.append(_make_ally(chosen, q, gold, 0.7))
-		made.append(_make_ally(chosen, q, false, 0.7))
+		made.append(_make_ally(chosen, q, gold, 0.7 * fine))
+		made.append(_make_ally(chosen, q, false, 0.7 * fine))
 	else:
-		made.append(_make_ally(chosen, q, gold))
+		made.append(_make_ally(chosen, q, gold, fine))
 	if perfect and int(mods.get("blessing", 0)) > 0:
-		made.append(_make_ally(chosen, q, false))
+		made.append(_make_ally(chosen, q, false, fine))
 	pending.append_array(made)
 	telemetry.lap(q, cov, float(r["precision"]), gold, made.size())
 	var u: Dictionary = made[0]
@@ -555,8 +756,13 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	var extra: String = " ×%d体" % made.size() if made.size() > 1 else ""
 	_popup("%s正確さ %d%% → HP %d / 攻 %d%s" % [head, int(q * 100.0), int(u["max_hp"]), int(u["atk"]), extra], col)
 	count_label.text = "召喚 %d" % pending.size()
-	if lap_q.size() >= MAX_SUMMONS:
+	queue_i += 1
+	if queue_i >= queue.size():
 		_end_draw()
+	else:
+		chosen = queue[queue_i]["id"]
+		_set_guide(chosen)
+		_update_draw_label()
 
 
 func _end_draw() -> void:
@@ -568,13 +774,20 @@ func _end_draw() -> void:
 	trace = PackedVector2Array()
 	timer_label.text = ""
 	var n: int = pending.size()
+	var wasted: int = queue.size() - queue_i
+	telemetry.draw_done(queue_i, wasted, maxf(draw_time_left, 0.0))
 	if n == 0:
 		msg_label.text = "召喚できなかった…"
 	else:
 		var sum: float = 0.0
 		for q in lap_q:
 			sum += float(q)
-		msg_label.text = "%d体 召喚！\n平均の正確さ %d%%" % [n, int(sum / float(lap_q.size()) * 100.0)]
+		var tail: String = ""
+		if wasted > 0:
+			tail = "\n%d枚 描けなかった…" % wasted
+		elif draw_time_left > 0.5:
+			tail = "\n全部描けた！（%.1f秒あまり）" % draw_time_left
+		msg_label.text = "%d体 召喚！ 正確さ %d%%%s" % [n, int(sum / float(lap_q.size()) * 100.0), tail]
 	allies.append_array(pending)
 	pending.clear()
 	_arrange_homes()
@@ -1045,6 +1258,23 @@ func debug_choose(i: int) -> void:
 func debug_auto_draw(card_index: int, noise: float, laps: int) -> void:
 	_on_card_pressed(card_index)
 	for i in laps:
+		var t := PackedVector2Array()
+		for gp in guide_pts:
+			t.append(gp + Vector2(rng.randf_range(-noise, noise), rng.randf_range(-noise, noise)))
+		_finish_lap(t)
+	_end_draw()
+
+
+# お店で、買える物を前から n 枚買って描き始め、1枚ずつお手本に noise px のぶれを足した線でなぞる（テスト用）
+func debug_shop_auto(n: int, noise: float) -> void:
+	for i in shop_offer.size():
+		if queue.size() >= n:
+			break
+		_shop_buy(i)
+	_shop_start()
+	for k in n + 2:
+		if phase != "draw":
+			break
 		var t := PackedVector2Array()
 		for gp in guide_pts:
 			t.append(gp + Vector2(rng.randf_range(-noise, noise), rng.randf_range(-noise, noise)))

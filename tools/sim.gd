@@ -35,6 +35,13 @@ const SHAPE_DIFF := {
 }
 
 # カードの説明文どおりに「次の敵に合うもの」を選ぶ優先順
+# お店の試作：1枚描くのにかかる秒数（腕前ごと）と、図形ごとの倍率。
+# 本人の記録（2026-12-10）では簡単な図形 1枚 約 0.9秒、星は約 1.4秒
+const PACE := {"上手い": 0.8, "普通": 1.0, "下手": 1.4}
+const SHAPE_TIME := {"guardian": 1.0, "striker": 1.0, "mage": 1.0, "archer": 1.0, "dragon": 1.4}
+# 何枚買うか：just（自分のペースぴったり）／ over（2枚ぶん買いすぎ）／ under（2枚ぶん控えめ）
+const BUY_POLICIES := ["just", "over", "under"]
+
 const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
 	"tank": ["striker", "dragon", "archer", "guardian", "mage"],
@@ -96,7 +103,7 @@ func _process(_delta: float) -> bool:
 		for strat in strategies:
 			for i in games:
 				var s: int = seed0 * 100000 + n
-				var rec: Dictionary = _play(skill, strat, REWARD_STRATS[n % REWARD_STRATS.size()], s)
+				var rec: Dictionary = _play(skill, strat, REWARD_STRATS[n % REWARD_STRATS.size()], BUY_POLICIES[(n / REWARD_STRATS.size()) % BUY_POLICIES.size()], s)
 				f.store_line(JSON.stringify(rec))
 				if (rec["anomalies"] as Array).size() > 0:
 					stuck_games += 1
@@ -107,12 +114,12 @@ func _process(_delta: float) -> bool:
 	return false
 
 
-func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
+func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int) -> Dictionary:
 	seed(s)
 	rng.seed = s
 	main.get("rng").seed = s + 7
 	main.set("difficulty", difficulty)
-	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "seed": s})
+	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "bot_buy": bpol, "seed": s})
 	main.call("_new_game")
 	var sk: Dictionary = SKILLS[skill]
 	var steps: int = 0
@@ -121,7 +128,10 @@ func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 			var rec: Dictionary = main.get("telemetry").call("finish", "timeout", int(main.get("wave")), int(main.get("base_hp")), [])
 			(rec["anomalies"] as Array).append({"type": "timeout", "wave": int(main.get("wave"))})
 			return rec
-		if String(main.get("phase")) == "deal":
+		if String(main.get("phase")) == "shop":
+			_shop(skill, strat, bpol)
+			_draw_queue(skill, sk)
+		elif String(main.get("phase")) == "deal":
 			var idx: int = _choose(main.get("hand"), String(main.get("next_wave_type")), strat)
 			var laps: Array = sk["laps"]
 			main.call("_on_card_pressed", idx)
@@ -139,6 +149,72 @@ func _play(skill: String, strat: String, rstrat: String, s: int) -> Dictionary:
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
 	return main.get("last_record")
+
+
+# お店で買う。自分のペースで描き切れる枚数（の見込み）まで、選び方の好みの順に買う
+func _shop(skill: String, strat: String, bpol: String) -> void:
+	var pace: float = PACE[skill]
+	var target: float = float(main.call("_draw_seconds")) - 0.4
+	if bpol == "over":
+		target += 2.0 * pace
+	elif bpol == "under":
+		target -= 2.0 * pace
+	var want: Array = []
+	if strat == "counter":
+		want = COUNTER[String(main.get("next_wave_type"))]
+	elif strat.begins_with("only_"):
+		want = [strat.substr(5)]
+	# 欲しいカードが棚に1枚もなければ、1回だけ入れ替える
+	if not want.is_empty():
+		var has: bool = false
+		for o in main.get("shop_offer"):
+			if want.has(o["id"]):
+				has = true
+		var cost: int = int(main.get("REROLL_COST")) + int(main.get("rerolls"))
+		if not has and int(main.get("coins")) >= cost + 6:
+			main.call("_shop_reroll")
+	var used: float = 0.0
+	while true:
+		var offer: Array = main.get("shop_offer")
+		var cand: Array = []
+		for i in offer.size():
+			if not bool(offer[i]["sold"]) and int(offer[i]["price"]) <= int(main.get("coins")):
+				cand.append(i)
+		if cand.is_empty():
+			break
+		var pick: int = cand[rng.randi_range(0, cand.size() - 1)]
+		for card in want:
+			var found: bool = false
+			for i in cand:
+				if offer[i]["id"] == card:
+					pick = i
+					found = true
+					break
+			if found:
+				break
+		var dt: float = pace * float(SHAPE_TIME[String(offer[pick]["id"])])
+		if used + dt > target:
+			break
+		used += dt
+		main.call("_shop_buy", pick)
+	main.call("_shop_start")
+
+
+# 買った順に描く。1枚ごとに、ペース × 図形の倍率 × ばらつき の秒数がかかる。時間を超えたら残りは描けない
+func _draw_queue(skill: String, sk: Dictionary) -> void:
+	var total: float = float(main.get("draw_total"))
+	var t: float = 0.4
+	while String(main.get("phase")) == "draw":
+		var id: String = main.get("chosen")
+		var dt: float = float(PACE[skill]) * float(SHAPE_TIME[id]) * rng.randf_range(0.8, 1.2)
+		if t + dt > total:
+			break
+		t += dt
+		main.set("draw_time_left", total - t)
+		main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(SHAPE_DIFF[id]["err"])))
+	if String(main.get("phase")) == "draw":
+		main.set("draw_time_left", 0.0)
+		main.call("_end_draw")
 
 
 # お手本の点列から、人が描いたような線を作る

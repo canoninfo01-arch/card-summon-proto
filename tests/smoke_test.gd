@@ -64,8 +64,8 @@ func _process(_delta: float) -> bool:
 			games += 1
 			main.call("_new_game")
 			continue
-		if phase == "deal":
-			main.call("debug_auto_draw", draws % 3, 4.0 + float(draws % 5) * 5.0, 3 + draws % 3)
+		if phase == "shop":
+			main.call("debug_shop_auto", 3 + draws % 4, 4.0 + float(draws % 5) * 5.0)
 			draws += 1
 		elif phase == "reward" or phase == "reward_sub":
 			main.call("debug_choose", draws)
@@ -73,7 +73,18 @@ func _process(_delta: float) -> bool:
 		main.call("_process", 1.0 / 30.0)
 		steps += 1
 	print("draws=%d steps=%d games=%d" % [draws, steps, games])
-	# 4. 「記録をコピー」の詰めた形が、元より短く、仲間の数が変わらないか
+	# 4. お店：買うとコインが減り、戻すと返ってくる
+	main.set("allies", [])
+	main.call("_deal")
+	var c0: int = main.get("coins")
+	main.call("_shop_buy", 0)
+	var c1: int = main.get("coins")
+	main.call("_shop_undo")
+	if String(main.get("phase")) != "shop" or c1 >= c0 or int(main.get("coins")) != c0:
+		push_error("お店の買う・戻すがおかしい: %d %d %d" % [c0, c1, int(main.get("coins"))])
+		ok = false
+
+	# 5. 「記録をコピー」の詰めた形が、元より短く、仲間の数が変わらないか
 	var rec: Dictionary = main.get("last_record")
 	var full: String = JSON.stringify(rec)
 	var small: String = JSON.stringify(main.get("Telemetry").compact(rec))

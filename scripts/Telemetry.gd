@@ -77,6 +77,24 @@ func reward_picked(id: String, card: String) -> void:
 	data["rewards"].append({"wave": int(data["waves"].size()) + 1, "offer": _reward["offer"], "pick": id, "card": card})
 
 
+func shop_opened(kind: String, coins: int) -> void:
+	_wave["shop"] = kind
+	_wave["coins"] = coins
+
+
+func shop_done(bought: Array, coins_left: int, rerolls: int) -> void:
+	_wave["bought"] = bought.duplicate()
+	_wave["coins_left"] = coins_left
+	if rerolls > 0:
+		_wave["rerolls"] = rerolls
+
+
+func draw_done(drawn: int, wasted: int, time_left: float) -> void:
+	_wave["drawn"] = drawn
+	_wave["wasted"] = wasted
+	_wave["time_left"] = snappedf(time_left, 0.01)
+
+
 func card_chosen(card: String) -> void:
 	_wave["card"] = card
 
