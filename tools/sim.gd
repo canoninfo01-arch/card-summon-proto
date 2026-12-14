@@ -48,6 +48,7 @@ const COUNTER := {
 	"tank": ["striker", "dragon", "archer", "guardian", "mage"],
 	"shooter": ["archer", "dragon", "mage", "striker", "guardian"],
 	"charge": ["guardian", "striker", "dragon", "mage", "archer"],
+	"boss": ["guardian", "striker", "mage", "dragon", "archer"],
 	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
 }
 

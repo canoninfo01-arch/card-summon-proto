@@ -53,6 +53,9 @@ const ENEMIES := {
 	# dive：足が速く、後ろの仲間（弓兵・魔導士・竜）めがけて走り込む。近くに守護者がいると止められてそちらと戦う。
 	# 「弓兵ばかり」のように前に壁がない並びを崩すための敵（2026-12-14）
 	"charger": {"letter": "突", "color": Color(1.0, 0.7, 0.2), "hp": 80.0, "atk": 13.0, "range": 6.0, "speed": 95.0, "cd": 0.7, "splash": 0.0, "radius": 10.0, "base_dmg": 1, "dive": true, "armor": 0.7},
+	# ボス（8ウェーブ目）：大鬼。時間ごとに技を切り替える（子分を呼ぶ → 後衛へ突進 → 硬くなる → …）。
+	# どれか1種類の仲間だけだと、どこかの技で崩される（子分には範囲攻撃、突進には守護者、硬いときは剣士）。陣地まで来ると陣地HP -10
+	"boss": {"letter": "鬼", "color": Color(0.8, 0.15, 0.45), "hp": 1700.0, "atk": 30.0, "range": 8.0, "speed": 22.0, "cd": 1.2, "splash": 30.0, "radius": 28.0, "base_dmg": 10, "armor": 0.8},
 	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1},
 }
 
@@ -61,6 +64,7 @@ const WAVE_TYPES := {
 	"tank": "重装の波（硬い。矢や魔法が効きにくい）",
 	"shooter": "射手の波（遠くから撃ってくる）",
 	"charge": "突撃の波（速い敵が後衛を狙う）",
+	"boss": "ボス：大鬼（子分・突進・硬くなる）",
 	"mixed": "混成の波（全部来る）",
 }
 
@@ -68,6 +72,14 @@ const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage",
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
 # 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
 const COIN_INCOME := 14
+# ボスの技：順番・長さ（秒）・説明。技と技のあいだは BOSS_REST 秒休む
+const BOSS_SKILLS := [
+	{"id": "summon", "time": 0.6, "text": "大鬼が子分を呼んだ！"},
+	{"id": "charge", "time": 3.0, "text": "大鬼が後衛へ突進！"},
+	{"id": "harden", "time": 4.0, "text": "大鬼が硬くなった！（矢・魔法が効きにくい）"},
+]
+const BOSS_REST := 3.0
+const BOSS_SUMMON := 8
 const INTEREST_MAX := 3
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
@@ -371,7 +383,7 @@ func _next_wave() -> void:
 		_game_over(true)
 		return
 	if wave == MAX_WAVE:
-		next_wave_type = "mixed"
+		next_wave_type = "boss"
 	else:
 		var keys: Array = ["swarm", "tank", "shooter", "charge", "mixed"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
@@ -837,6 +849,14 @@ func _build_wave(kind: String, n: int) -> Array:
 				q.append("shooter")
 			for i in 3:
 				q.append("swarm")
+		"boss":
+			# ボスは順番を混ぜない：子分が先に来て、そのあと大鬼、後ろから射手
+			for i in 4:
+				q.append("swarm")
+			q.append("boss")
+			for i in 3:
+				q.append("shooter")
+			return q
 		"charge":
 			for i in 3 + n:
 				q.append("charger")
@@ -1058,6 +1078,11 @@ func step_battle(delta: float) -> void:
 		var kind: String = spawn_queue.pop_front()
 		enemies.append(_make_enemy(kind))
 		spawn_timer = 0.45
+	var spawned: Array = []
+	for e in enemies:
+		if String(e["role"]) == "boss" and float(e["hp"]) > 0.0:
+			spawned.append_array(_boss_tick(e, delta))
+	enemies.append_array(spawned)
 	guardian_alive = false
 	for u in allies:
 		if u["role"] == "guardian" and float(u["hp"]) > 0.0:
@@ -1133,7 +1158,7 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	# 守りの陣形：前衛は持ち場の近くまで来た敵にしか向かわない（後衛が先に撃てるように）
 	if is_ally and String(u["row"]) == "front" and int(mods.get("formation", 0)) > 0:
 		aggro = 160.0
-	if not is_ally and bool(ENEMIES[u["role"]].get("dive", false)):
+	if not is_ally and (bool(ENEMIES[u["role"]].get("dive", false)) or bool(u.get("diving", false))):
 		return _pick_dive_target(u, foes)
 	var best: Dictionary = {}
 	var best_d: float = INF
@@ -1155,6 +1180,51 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 			best_d = d
 			best = f
 	return best
+
+
+# ボスの技を進める。新しく出した子分を返す
+func _boss_tick(b: Dictionary, delta: float) -> Array:
+	var out: Array = []
+	b["skill_t"] = float(b.get("skill_t", BOSS_REST)) - delta
+	if float(b["skill_t"]) > 0.0:
+		return out
+	var skill: String = String(b.get("skill", ""))
+	if skill != "":
+		# 技を終えて休む
+		_boss_end_skill(b)
+		b["skill"] = ""
+		b["skill_t"] = BOSS_REST
+		return out
+	var i: int = int(b.get("skill_i", 0))
+	var sk: Dictionary = BOSS_SKILLS[i % BOSS_SKILLS.size()]
+	b["skill_i"] = i + 1
+	b["skill"] = sk["id"]
+	b["skill_t"] = sk["time"]
+	if not sim_mode:
+		msg_label.text = String(sk["text"])
+	telemetry.boss_skill(String(sk["id"]))
+	match String(sk["id"]):
+		"summon":
+			var bp: Vector2 = b["pos"]
+			for k in BOSS_SUMMON:
+				var m: Dictionary = _make_enemy("swarm")
+				m["pos"] = Vector2(clampf(bp.x + rng.randf_range(-60.0, 60.0), 20.0, W - 20.0), bp.y + rng.randf_range(-10.0, 20.0))
+				out.append(m)
+			effects.append({"type": "ring", "pos": bp, "r": 70.0, "ttl": 0.5, "max": 0.5, "color": Color(1.0, 0.4, 0.35)})
+		"charge":
+			b["diving"] = true
+			b["speed"] = float(ENEMIES["boss"]["speed"]) * 3.0
+		"harden":
+			b["armor_now"] = 0.25
+	return out
+
+
+func _boss_end_skill(b: Dictionary) -> void:
+	b["diving"] = false
+	b["speed"] = ENEMIES["boss"]["speed"]
+	b.erase("armor_now")
+	if not sim_mode and phase == "battle":
+		msg_label.text = ""
 
 
 # 突撃兵の狙い：近く（90px 以内）に守護者がいれば止められてそちらと戦う。いなければ後ろの仲間（前衛以外）の一番近い者へ走る。
@@ -1208,7 +1278,7 @@ func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 	if float(f["hp"]) <= 0.0:
 		return
 	if float(src["range"]) > 40.0 and int(f["side"]) == 1:
-		dmg *= float(ENEMIES[f["role"]].get("armor", 1.0))
+		dmg *= float(f.get("armor_now", ENEMIES[f["role"]].get("armor", 1.0)))
 	var dealt: float = minf(dmg, float(f["hp"]))
 	f["hp"] = float(f["hp"]) - dmg
 	f["flash"] = 0.1
@@ -1260,6 +1330,13 @@ func _draw() -> void:
 		_draw_unit(e)
 	for fx in effects:
 		_draw_effect(fx)
+	# ボスの大きな HP バー（画面上）
+	for e in enemies:
+		if String(e["role"]) == "boss" and float(e["hp"]) > 0.0:
+			var ratio_b: float = clampf(float(e["hp"]) / float(e["max_hp"]), 0.0, 1.0)
+			draw_string(font, Vector2(20, 128), "大鬼", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.6, 0.7))
+			draw_rect(Rect2(64, 116, 306, 12), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(64, 116, 306.0 * ratio_b, 12), Color(0.9, 0.2, 0.45))
 	if phase == "draw" or phase == "result":
 		draw_rect(Rect2(0, 0, W, H), Color(0, 0, 0, 0.6))
 		draw_polyline(guide_poly_px, Color(1, 1, 1, 0.12), TOL * 2.0)
@@ -1293,6 +1370,11 @@ func _draw_unit(u: Dictionary) -> void:
 		draw_arc(p, r, 0.0, TAU, 24, ring, 1.5)
 	else:
 		draw_arc(p, r, 0.0, TAU, 24, Color(0.3, 0.0, 0.0), 2.0)
+		match String(u.get("skill", "")):
+			"harden":
+				draw_arc(p, r + 4.0, 0.0, TAU, 32, Color(0.75, 0.8, 0.9), 5.0)
+			"charge":
+				draw_arc(p, r + 4.0, 0.0, TAU, 32, Color(1.0, 0.6, 0.1), 3.0)
 	var letter: String = u["letter"]
 	var fs: int = int(r * 1.15)
 	draw_string(font, Vector2(p.x - r, p.y + r * 0.4), letter, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(0, 0, 0, 0.85))

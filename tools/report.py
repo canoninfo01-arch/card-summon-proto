@@ -19,8 +19,8 @@ import statistics
 import sys
 
 CARD_NAME = {"guardian": "守護者", "striker": "剣士", "mage": "魔導士", "archer": "弓兵", "dragon": "竜"}
-ENEMY_NAME = {"swarm": "鬼（群れ）", "tank": "重（重装）", "shooter": "射（射手）", "charger": "突（突撃）"}
-WAVE_NAME = {"swarm": "群れ", "tank": "重装", "shooter": "射手", "charge": "突撃", "mixed": "混成"}
+ENEMY_NAME = {"swarm": "鬼（群れ）", "tank": "重（重装）", "shooter": "射（射手）", "charger": "突（突撃）", "boss": "鬼（ボス・大鬼）"}
+WAVE_NAME = {"swarm": "群れ", "tank": "重装", "shooter": "射手", "charge": "突撃", "boss": "ボス", "mixed": "混成"}
 CARDS = list(CARD_NAME)
 REWARD_NAME = {"spring": "癒やしの泉", "wall": "城壁の修理", "drill": "剣士の鍛錬", "book": "大魔導の書", "sand": "時の砂", "twin": "二刀の陣",
                "blessing": "完璧の祝福", "aura": "盾の加護", "formation": "守りの陣形", "recruit": "援軍の契約", "select": "選抜", "pact": "竜の血の契約"}
