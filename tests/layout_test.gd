@@ -50,6 +50,15 @@ func _process(_d: float) -> bool:
 		main.call("_set_shop_visible", false)  # 実際は「描きはじめる」でお店を閉じてから戦い→報酬になる
 	main.call("_offer_rewards")
 	_check("報酬の3択")
+	# 出る報酬は運で決まるので、全部の報酬を3つずつ並べて調べる
+	var keep_offer: Array = main.get("reward_offer")
+	var all_ids: Array = list.keys()
+	for k in range(0, all_ids.size(), 3):
+		main.set("reward_offer", all_ids.slice(k, k + 3))
+		main.call("_render_rewards")
+		_check("報酬の3択（" + ", ".join(all_ids.slice(k, k + 3)) + "）")
+	main.set("reward_offer", keep_offer)
+	main.call("_render_rewards")
 	main.call("_open_sub", "recruit")
 	_check("デッキに足すカードを選ぶ")
 	main.call("_open_sub", "select")

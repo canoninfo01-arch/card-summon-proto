@@ -386,6 +386,10 @@ func _offer_rewards() -> void:
 		return
 	phase = "reward"
 	telemetry.reward_offered(reward_offer)
+	_render_rewards()
+
+
+func _render_rewards() -> void:
 	for i in 3:
 		var b: Button = card_buttons[i]
 		if i >= reward_offer.size():
