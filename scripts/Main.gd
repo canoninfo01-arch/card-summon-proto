@@ -521,6 +521,7 @@ func _deal() -> void:
 	telemetry.wave_dealt(wave, next_wave_type, ids)
 	telemetry.shop_opened(shop_type, coins)
 	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
+	_set_cards_visible(false)  # 報酬の3択のボタンを消す（消し忘れると、お店の品物に重なって見えていた）
 	_set_shop_visible(true)
 	_render_shop()
 

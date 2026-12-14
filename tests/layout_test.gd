@@ -59,6 +59,15 @@ func _process(_d: float) -> bool:
 		_check("報酬の3択（" + ", ".join(all_ids.slice(k, k + 3)) + "）")
 	main.set("reward_offer", keep_offer)
 	main.call("_render_rewards")
+	# 実際の流れ：報酬を選ぶ → すぐお店（足す・抜くのない報酬）。前の画面のボタンが残っていないか
+	if main.has_method("_shop_start"):
+		var ro: Array = main.get("reward_offer")
+		ro[0] = "drill"
+		main.call("_pick_reward", 0)
+		_check("報酬を選んだあとのお店")
+		main.set("phase", "reward")
+		main.call("_render_rewards")
+		main.call("_set_shop_visible", false)
 	main.call("_open_sub", "recruit")
 	_check("デッキに足すカードを選ぶ")
 	main.call("_open_sub", "select")
