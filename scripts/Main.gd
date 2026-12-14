@@ -467,6 +467,7 @@ func _open_sub(id: String) -> void:
 			continue
 		var c: Dictionary = CARDS[sub_options[i]]
 		b.visible = true
+		b.disabled = false  # お店で売り切れ・コイン不足で押せなくなった状態が残らないように
 		b.text = "%s\n\n%s\n\n今%d枚" % [c["name"], c["letter"], deck.count(sub_options[i])]
 		b.add_theme_color_override("font_color", c["color"])
 

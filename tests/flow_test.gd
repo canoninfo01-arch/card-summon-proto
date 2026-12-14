@@ -80,6 +80,11 @@ func _play_one_game(g: int) -> void:
 				_check("報酬を選んだあと")
 			"reward_sub":
 				var opts: Array = main.get("sub_options")
+				# 足す・抜くのカードは全部押せるはず（前の画面の「押せない」が残っていないか）
+				var subs: Array = main.get("sub_buttons")
+				for k in opts.size():
+					if bool(subs[k].disabled):
+						checker._add("足す・抜くの画面（ウェーブ%d）：%s が押せなくなっている" % [int(main.get("wave")), checker._describe(subs[k])], "dis|" + checker._describe(subs[k]))
 				main.call("_on_sub_pressed", rng.randi_range(0, opts.size() - 1))
 				_check("足す・抜くを選んだあと")
 			"deal":
