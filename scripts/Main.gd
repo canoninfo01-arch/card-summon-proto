@@ -297,7 +297,7 @@ func _update_top() -> void:
 	if phase == "title":
 		top_label.text = ""
 		return
-	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体　%dコイン" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size(), coins]
+	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size()]
 
 
 # ---------------------------------------------------------------- 進行
@@ -528,6 +528,8 @@ func _stock_shop() -> void:
 		shop_offer.append({"id": "dragon", "price": 3, "fine": false, "stock": int(sh["stock"]), "sold": false})
 	while shop_offer.size() < int(sh["n"]):
 		var id: String = deck[rng.randi_range(0, deck.size() - 1)]
+		if id == "dragon" and int(sh.get("dragons", 0)) > 0:
+			continue  # 竜の巣では、安い竜の棚と別に定価の竜を並べない（まぎらわしいため）
 		shop_offer.append({"id": id, "price": maxi(1, int(CARD_PRICE[id]) + int(sh["price"])), "fine": bool(sh.get("fine", false)), "stock": int(sh["stock"]), "sold": false})
 
 
@@ -560,7 +562,7 @@ func _render_shop() -> void:
 	for q in queue:
 		letters.append(String(CARDS[q["id"]]["letter"]) + ("+" if bool(q["fine"]) else ""))
 	var line1: String = "描く順：" + ("→".join(letters) if not letters.is_empty() else "まだ買っていない") + "（%d枚）" % queue.size()
-	var line2: String = "描く時間 %.1f秒" % _draw_seconds()
+	var line2: String = "所持 %dコイン　描く時間 %.1f秒" % [coins, _draw_seconds()]
 	if card_times.size() >= 3:
 		var avg: float = 0.0
 		for t in card_times:
