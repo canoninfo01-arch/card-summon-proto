@@ -68,9 +68,6 @@ const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage",
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
 # 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
 const COIN_INCOME := 14
-# 仲間の種類ボーナス（試作）：戦っている仲間の種類が多いほど、全員の攻撃が上がる。
-# 「〇〇ばかり」より混ぜたほうが得になるように（禁止はしない）
-const KIND_BONUS := {3: 1.1, 4: 1.2, 5: 1.3}
 const INTEREST_MAX := 3
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
@@ -121,7 +118,6 @@ var reward_offer: Array = []
 var sub_kind: String = ""  # "recruit"（足す）/ "select"（抜く）
 var sub_options: Array = []
 var guardian_alive: bool = false
-var ally_kinds: int = 0  # 戦闘中に生きている仲間の種類の数（種類ボーナス用）
 var guide_poly_px := PackedVector2Array()
 var guide_pts := PackedVector2Array()
 var trace := PackedVector2Array()
@@ -582,10 +578,7 @@ func _render_shop() -> void:
 			avg += float(t)
 		avg /= float(card_times.size())
 		line2 += "　あなたのペースなら 約%d枚" % int((_draw_seconds() - 0.3) / avg)
-	var roles: Array = allies.map(func(u: Dictionary) -> String: return String(u["role"]))
-	for q in queue:
-		roles.append(q["id"])
-	queue_label.text = line1 + "\n" + line2 + "\n" + _kind_text(_count_kinds(roles))
+	queue_label.text = line1 + "\n" + line2
 	var cost: int = REROLL_COST + rerolls
 	reroll_button.text = "入れ替え\n%dコイン" % cost
 	reroll_button.disabled = coins < cost
@@ -816,7 +809,6 @@ func _start_battle() -> void:
 	msg_label.text = ""
 	count_label.text = ""
 	preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
-	count_label.text = _kind_text(_count_kinds(allies.map(func(u: Dictionary) -> String: return String(u["role"]))))
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
@@ -960,24 +952,10 @@ func _refresh_all() -> void:
 
 
 # 戦闘中に変わる攻撃の倍率（組み合わせの報酬）
-func _count_kinds(roles: Array) -> int:
-	var seen: Dictionary = {}
-	for r in roles:
-		seen[r] = true
-	return seen.size()
-
-
-func _kind_text(n: int) -> String:
-	var b: float = float(KIND_BONUS.get(n, 1.0))
-	if b > 1.0:
-		return "仲間 %d種類：攻撃 +%d%%" % [n, roundi((b - 1.0) * 100.0)]
-	return "仲間 %d種類（3種類から攻撃アップ）" % n
-
-
 func _dyn_atk(u: Dictionary) -> float:
 	if int(u["side"]) != 0:
 		return 1.0
-	var f: float = float(KIND_BONUS.get(ally_kinds, 1.0))
+	var f: float = 1.0
 	var role: String = u["role"]
 	if int(mods.get("aura", 0)) > 0 and (role == "archer" or role == "mage") and guardian_alive:
 		f *= 1.4
@@ -1079,7 +1057,6 @@ func step_battle(delta: float) -> void:
 		if u["role"] == "guardian" and float(u["hp"]) > 0.0:
 			guardian_alive = true
 			break
-	ally_kinds = _count_kinds(allies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0).map(func(u: Dictionary) -> String: return String(u["role"])))
 	var danger: bool = false
 	for e in enemies:
 		var ep: Vector2 = e["pos"]
