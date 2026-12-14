@@ -72,7 +72,7 @@ const FINE_MULT := 1.3  # 上物の強さ
 const SHOPS := {
 	"normal": {"name": "いつもの店", "desc": "", "weight": 55, "n": 5, "stock": 2, "price": 0},
 	"bargain": {"name": "掘り出し市", "desc": "おっ！ 全部 1コイン安い", "weight": 14, "n": 5, "stock": 2, "price": -1},
-	"master": {"name": "名匠の店", "desc": "おっ！ 上物（1.3倍）ばかり。少し高い", "weight": 10, "n": 4, "stock": 2, "price": 1, "fine": true},
+	"master": {"name": "名匠の店", "desc": "おっ！ 上物（1.3倍）。少し高い", "weight": 10, "n": 4, "stock": 2, "price": 1, "fine": true},
 	"dragon": {"name": "竜の巣", "desc": "おっ！ 竜が安く並んでいる", "weight": 8, "n": 5, "stock": 2, "price": 0, "dragons": 1},
 	"poor": {"name": "品薄の店", "desc": "品が少なく、割高…", "weight": 13, "n": 3, "stock": 1, "price": 1},
 }
