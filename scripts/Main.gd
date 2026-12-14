@@ -60,7 +60,7 @@ const WAVE_TYPES := {
 	"swarm": "群れの波（弱いのが大量に来る）",
 	"tank": "重装の波（硬い。矢や魔法が効きにくい）",
 	"shooter": "射手の波（遠くから撃ってくる）",
-	"charge": "突撃の波（速い敵が後ろの仲間を狙う）",
+	"charge": "突撃の波（速い敵が後衛を狙う）",
 	"mixed": "混成の波（全部来る）",
 }
 
@@ -195,7 +195,7 @@ func _build_ui() -> void:
 	# デッキに足す・抜くカードを選ぶボタン（5種類）
 	for i in 5:
 		var b := Button.new()
-		b.position = Vector2(8.0 + float(i) * 76.0, 320.0)
+		b.position = Vector2(8.0 + float(i) * 76.0, 300.0)
 		b.size = Vector2(70, 150)
 		b.add_theme_font_size_override("font_size", 15)
 		b.pressed.connect(_on_sub_pressed.bind(i))
@@ -204,10 +204,11 @@ func _build_ui() -> void:
 		sub_buttons.append(b)
 
 	# お店の操作
-	queue_label = _make_label(Vector2(10, 476), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
-	reroll_button = _make_button("入れ替え", Vector2(10, 548), Vector2(116, 56), _shop_reroll)
-	undo_button = _make_button("1枚戻す", Vector2(137, 548), Vector2(116, 56), _shop_undo)
-	start_button = _make_button("描き始める", Vector2(264, 548), Vector2(116, 56), _shop_start)
+	# 前列の仲間（y 610、半径 最大 18 ほど）に重ならないよう、ボタンの下端は 584 まで
+	queue_label = _make_label(Vector2(10, 456), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
+	reroll_button = _make_button("入れ替え", Vector2(10, 528), Vector2(116, 56), _shop_reroll)
+	undo_button = _make_button("1枚戻す", Vector2(137, 528), Vector2(116, 56), _shop_undo)
+	start_button = _make_button("描き始める", Vector2(264, 528), Vector2(116, 56), _shop_start)
 	_set_shop_visible(false)
 
 	reward_label = _make_label(Vector2(10, 772), Vector2(370, 66), 13, HORIZONTAL_ALIGNMENT_LEFT)
@@ -310,6 +311,11 @@ func _show_title() -> void:
 	phase = "title"
 	_set_cards_visible(false)
 	_set_sub_visible(false)
+	_set_shop_visible(false)
+	# 前のゲームの仲間・敵を消す（残っていると、難しさのボタンの後ろに丸が重なって見えていた）
+	allies.clear()
+	enemies.clear()
+	effects.clear()
 	retry_button.visible = false
 	copy_button.visible = false
 	timer_label.text = ""

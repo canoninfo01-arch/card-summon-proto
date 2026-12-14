@@ -75,7 +75,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (st && st.phase === 'shop') {
     await tap(43, 395);
     await tap(43, 395);
-    await tap(322, 576);
+    await tap(322, 556);
   } else {
     await tap(68, 400);
   }
@@ -110,6 +110,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       st = await state();
       console.log(`バトルのあと：ウェーブ ${st.wave}、画面 ${st.phase}、陣地HP ${st.base_hp}`);
       await shot('5_next_wave');
+      // 報酬を選んで、2ウェーブ目のお店へ（前の画面のボタンが残っていないかをスクショで見られるように）
+      if (st.phase === 'reward') {
+        await tap(68, 400);
+        await sleep(500);
+        if ((await state()).phase === 'reward_sub') await tap(43, 375);
+        if (await waitPhase(['shop', 'deal'], 10000, '報酬を選んだあと')) {
+          await sleep(500);
+          await shot('6_shop_wave2');
+        }
+      }
     }
   }
 

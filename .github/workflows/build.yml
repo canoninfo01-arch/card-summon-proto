@@ -60,6 +60,13 @@ jobs:
           godot --headless --script res://tests/layout_test.gd 2>&1 | tee layout.log
           grep -q "はみ出しチェック：OK" layout.log
 
+      # 通しプレイの見た目チェック：実際の順に画面を進めて、前の画面の表示の消し忘れ・重なりを調べる
+      - name: Flow test
+        run: |
+          set -o pipefail
+          godot --headless --script res://tests/flow_test.gd 2>&1 | tee flow.log
+          grep -q "通しプレイの見た目チェック：OK" flow.log
+
       # ボットに数十ゲーム遊ばせて、カードの強さ・相性・おかしな動きをレポートにする（結果を見るだけで、失敗にはしない）
       - name: Simulate
         run: |
