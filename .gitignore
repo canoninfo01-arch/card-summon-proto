@@ -4,3 +4,4 @@ fonts/
 *.tmp
 sim_out/
 *.uid
+browser_out/

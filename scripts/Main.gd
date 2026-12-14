@@ -36,7 +36,7 @@ const DIFFICULTIES := {
 const CARDS := {
 	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
 		"color": Color(0.45, 0.7, 1.0), "hp": 300.0, "atk": 10.0, "range": 6.0, "speed": 45.0, "cd": 1.0, "splash": 0.0, "taunt": true, "radius": 13.0, "row": "front"},
-	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n一体に大ダメージ\n重装に強い", "diff": "易しい",
+	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n単体に強い\n重装に強い", "diff": "易しい",
 		"color": Color(1.0, 0.6, 0.3), "hp": 110.0, "atk": 30.0, "range": 6.0, "speed": 75.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
 	"mage": {"name": "魔導士", "letter": "魔", "shape": "circle", "shape_name": "円", "desc": "遠距離・範囲\n群れに強い", "diff": "易しい",
 		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 12.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
@@ -791,10 +791,28 @@ func _process(delta: float) -> void:
 				var home: Vector2 = u["home"]
 				u["pos"] = p.move_toward(home, float(u["speed"]) * delta)
 	telemetry.tick(delta)
+	_publish_web_state(delta)
 	_update_effects(delta)
 	_update_top()
 	if not sim_mode:
 		queue_redraw()
+
+
+# Web 版のときだけ、今の状態をブラウザの window.__game に書き出す（tests/browser のテストが読む）
+var _web_timer: float = 0.0
+func _publish_web_state(delta: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	_web_timer -= delta
+	if _web_timer > 0.0:
+		return
+	_web_timer = 0.2
+	var g: Array = []
+	if phase == "draw":
+		for p in guide_pts:
+			g.append([roundf(p.x), roundf(p.y)])
+	var st: Dictionary = {"phase": phase, "wave": wave, "allies": allies.size(), "summoned": pending.size(), "base_hp": base_hp, "guide": g}
+	JavaScriptBridge.eval("window.__game = " + JSON.stringify(st) + ";", true)
 
 
 func step_battle(delta: float) -> void:
