@@ -46,6 +46,8 @@ func _process(_d: float) -> bool:
 	# 報酬の3択と、カードを足す・抜く画面
 	main.set("mods", {})
 	main.set("wave", 3)
+	if main.has_method("_set_shop_visible"):
+		main.call("_set_shop_visible", false)  # 実際は「描きはじめる」でお店を閉じてから戦い→報酬になる
 	main.call("_offer_rewards")
 	_check("報酬の3択")
 	main.call("_open_sub", "recruit")
