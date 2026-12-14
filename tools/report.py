@@ -23,7 +23,7 @@ ENEMY_NAME = {"swarm": "鬼（群れ）", "tank": "重（重装）", "shooter": 
 WAVE_NAME = {"swarm": "群れ", "tank": "重装", "shooter": "射手", "charge": "突撃", "boss": "ボス", "mixed": "混成"}
 CARDS = list(CARD_NAME)
 REWARD_NAME = {"spring": "癒やしの泉", "wall": "城壁の修理", "drill": "剣士の鍛錬", "book": "大魔導の書", "sand": "時の砂", "twin": "二刀の陣",
-               "blessing": "完璧の祝福", "aura": "盾の加護", "formation": "守りの陣形", "recruit": "援軍の契約", "select": "選抜", "pact": "竜の血の契約"}
+               "blessing": "完璧の祝福", "aura": "盾の加護", "formation": "守りの陣形", "recruit": "仕入れ", "select": "品ぞろえ整理", "pact": "竜の血の契約"}
 SKILLS = ["上手い", "普通", "下手"]
 MIN_N = 10  # これより件数が少ない行には印をつける
 EARLY = 2  # どのゲームでも必ず選ぶ序盤のウェーブ数（ウェーブ1で負けることはまだないので2）

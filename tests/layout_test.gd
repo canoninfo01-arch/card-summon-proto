@@ -69,9 +69,9 @@ func _process(_d: float) -> bool:
 		main.call("_set_shop_visible", false)
 		main.call("_offer_rewards")  # 次の調べもののために報酬の画面へ戻す
 	main.call("_open_sub", "recruit")
-	_check("デッキに足すカードを選ぶ")
+	_check("品ぞろえに増やすカードを選ぶ")
 	main.call("_open_sub", "select")
-	_check("デッキから抜くカードを選ぶ")
+	_check("品ぞろえから減らすカードを選ぶ")
 	main.call("_on_sub_pressed", 0)  # 1枚抜いて、次の画面へ（実際の流れと同じ順に進める）
 
 	# 描く画面（お店の版なら買ってから）

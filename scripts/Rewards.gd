@@ -13,7 +13,7 @@ const RARITY_WEIGHT := {
 	"early": {"common": 70.0, "rare": 27.0, "legend": 3.0},
 	"late": {"common": 55.0, "rare": 38.0, "legend": 7.0},
 }
-const CATEGORY_NAME := {"instant": "すぐ効く", "card": "カード強化", "rule": "召喚ルール", "combo": "組み合わせ", "deck": "デッキ", "pact": "代償つき"}
+const CATEGORY_NAME := {"instant": "すぐ効く", "card": "カード強化", "rule": "召喚ルール", "combo": "組み合わせ", "deck": "品ぞろえ", "pact": "代償つき"}
 
 # max：何回まで取れるか
 const LIST := {
@@ -26,8 +26,8 @@ const LIST := {
 	"blessing": {"name": "完璧の祝福", "cat": "rule", "rarity": "legend", "max": 1, "desc": "「完璧！」で\n描くと\n同じ仲間が\nもう1体出る"},
 	"aura": {"name": "盾の加護", "cat": "combo", "rarity": "common", "max": 1, "desc": "守護者がいる間\n弓兵と魔導士の\n攻撃 +40%"},
 	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+10%"},
-	"recruit": {"name": "援軍の契約", "cat": "deck", "rarity": "common", "max": 99, "desc": "デッキに\n好きなカードを\n1枚足す"},
-	"select": {"name": "選抜", "cat": "deck", "rarity": "common", "max": 99, "desc": "デッキから\n好きなカードを\n1枚抜く"},
+	"recruit": {"name": "仕入れ", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえに\n好きなカードを\n1枚増やす"},
+	"select": {"name": "品ぞろえ整理", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえから\n好きなカードを\n1枚減らす"},
 	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが2倍\nただし\n陣地HP -6"},
 }
 
