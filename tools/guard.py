@@ -19,6 +19,18 @@ MIN_N = 20
 NAME = {"guardian": "守護者", "striker": "剣士", "mage": "魔導士", "archer": "弓兵", "dragon": "竜"}
 
 
+def _label(k):
+    if k == "random":
+        return "混ぜる（ランダム）"
+    if k == "counter":
+        return "敵に合わせる"
+    if k.startswith("only_"):
+        return NAME.get(k[5:], k) + "ばかり"
+    if k.startswith("lean_"):
+        return NAME.get(k[5:], k) + "多め"
+    return k
+
+
 def main():
     paths = [a for a in sys.argv[1:] if not a.startswith("--")]
     strict = "--strict" in sys.argv
@@ -37,7 +49,7 @@ def main():
     lines.append("| 選び方 | 勝率 | ゲーム数 |")
     lines.append("|---|---|---|")
     for k in sorted(by, key=lambda k: (k != "random", k)):
-        label = "混ぜる（ランダム）" if k == "random" else "敵に合わせる" if k == "counter" else NAME.get(k[5:], k) + "ばかり" if k.startswith("only_") else k
+        label = _label(k)
         lines.append(f"| {label} | {sum(by[k]) / len(by[k]) * 100:.0f}% | {len(by[k])} |")
     lines.append("")
 
@@ -49,8 +61,8 @@ def main():
         if not (WIN_BAND[0] <= mix <= WIN_BAND[1]):
             warns.append(f"難しさ：「普通」の勝率が {mix * 100:.0f}%（目安 {WIN_BAND[0] * 100:.0f}〜{WIN_BAND[1] * 100:.0f}%）")
         for k, r in rate.items():
-            if k.startswith("only_") and (r - mix) * 100 >= THRESH:
-                warns.append(f"「{NAME.get(k[5:], k)}ばかり」が混ぜる選び方より {(r - mix) * 100:.0f} ポイント勝っている（{r * 100:.0f}% 対 {mix * 100:.0f}%）")
+            if k.startswith(("only_", "lean_")) and (r - mix) * 100 >= THRESH:
+                warns.append(f"「{_label(k)}」が混ぜる選び方より {(r - mix) * 100:.0f} ポイント勝っている（{r * 100:.0f}% 対 {mix * 100:.0f}%）")
 
     if warns:
         lines.append("⚠ 気になる点：")

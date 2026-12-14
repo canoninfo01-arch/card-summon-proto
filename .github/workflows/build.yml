@@ -129,7 +129,7 @@ jobs:
         run: |
           mkdir -p sim_out/guard
           i=0
-          for s in random,only_guardian only_striker,only_mage only_archer,only_dragon counter; do
+          for s in random,only_guardian,lean_guardian only_striker,lean_striker,only_mage only_archer,lean_archer,lean_mage counter,only_dragon,lean_dragon; do
             i=$((i+1))
             godot --headless --script res://tools/sim.gd -- --games=30 --seed=$((900+i)) --skills=普通 --strategies=$s --out=sim_out/guard/part$i.jsonl > /dev/null 2>&1 &
           done
