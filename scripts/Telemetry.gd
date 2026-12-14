@@ -112,6 +112,15 @@ func lap_missed(coverage: float) -> void:
 	_wave["misses"] = int(_wave["misses"]) + 1
 
 
+# ボスが技を使った回数（技ごと）
+func boss_skill(id: String) -> void:
+	if _wave.is_empty():
+		return
+	var d: Dictionary = _wave.get("boss_skills", {})
+	d[id] = int(d.get(id, 0)) + 1
+	_wave["boss_skills"] = d
+
+
 func battle_started(ally_count: int) -> void:
 	_wave["allies_before"] = ally_count
 	_wave["battle_start"] = t
