@@ -53,6 +53,13 @@ jobs:
             echo "スクリプトエラーあり"; exit 1
           fi
 
+      # 画面のはみ出しチェック：どの画面でも文字が枠に収まり、画面の外に出ず、ボタンが重ならないか
+      - name: Layout test
+        run: |
+          set -o pipefail
+          godot --headless --script res://tests/layout_test.gd 2>&1 | tee layout.log
+          grep -q "はみ出しチェック：OK" layout.log
+
       # ボットに数十ゲーム遊ばせて、カードの強さ・相性・おかしな動きをレポートにする（結果を見るだけで、失敗にはしない）
       - name: Simulate
         run: |
@@ -73,6 +80,21 @@ jobs:
           godot --headless --export-release "Web" build/index.html
           ls -la build
 
+      # 書き出した Web 版を、スマホの画面サイズのブラウザで開いて遊ぶ（起動・難しさ選び・なぞって召喚・バトル・次のウェーブ）
+      - name: Browser test
+        run: |
+          mkdir -p /tmp/pw && (cd /tmp/pw && npm init -y >/dev/null && npm install --silent playwright@1)
+          (cd /tmp/pw && npx playwright install --with-deps chromium >/dev/null)
+          NODE_PATH=/tmp/pw/node_modules node tests/browser/browser_test.js build browser_out
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: browser_out
+          retention-days: 14
+
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
@@ -85,6 +107,37 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: build
+
+  # バランスの見張り：腕前「普通」で、混ぜる選び方と「〇〇ばかり」を 30 ゲームずつ回して偏りを調べる。
+  # 公開は止めない（気になる点は Actions の画面に黄色の警告で出る）
+  balance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip
+          mv Godot_v4.6.3-stable_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+      - name: Import
+        run: godot --headless --import --quit || true
+
+      - name: Simulate
+        run: |
+          mkdir -p sim_out/guard
+          i=0
+          for s in random,only_guardian only_striker,only_mage only_archer,only_dragon counter; do
+            i=$((i+1))
+            godot --headless --script res://tools/sim.gd -- --games=30 --seed=$((900+i)) --skills=普通 --strategies=$s --out=sim_out/guard/part$i.jsonl > /dev/null 2>&1 &
+          done
+          wait
+          cat sim_out/guard/*.jsonl | wc -l
+
+      - name: Balance guard
+        run: python3 tools/guard.py sim_out/guard/*.jsonl
 
   deploy:
     needs: build
