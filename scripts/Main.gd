@@ -63,7 +63,7 @@ const WAVE_TYPES := {
 const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon"]
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
 # 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
-const COIN_INCOME := 11
+const COIN_INCOME := 14
 const INTEREST_MAX := 3
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
