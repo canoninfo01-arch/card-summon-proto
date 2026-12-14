@@ -46,6 +46,7 @@ const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
 	"tank": ["striker", "dragon", "archer", "guardian", "mage"],
 	"shooter": ["archer", "dragon", "mage", "striker", "guardian"],
+	"charge": ["guardian", "striker", "dragon", "mage", "archer"],
 	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
 }
 
