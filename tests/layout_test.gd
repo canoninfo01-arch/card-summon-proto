@@ -83,7 +83,7 @@ func _process(_d: float) -> bool:
 		var keep: String = String(main.get("shop_type"))
 		for kind in main.get_script().get_script_constant_map()["SHOPS"]:
 			main.set("shop_type", kind)
-			main.set("shop_interest", 3)
+			main.set("shop_interest", 2)
 			main.call("_render_shop")
 			_check("お店（" + String(kind) + "・利子つき）")
 		main.set("shop_type", keep)
