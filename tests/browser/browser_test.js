@@ -113,8 +113,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       // 報酬を選んで、2ウェーブ目のお店へ（前の画面のボタンが残っていないかをスクショで見られるように）
       if (st.phase === 'reward') {
         await tap(68, 400);
-        await sleep(500);
-        if ((await state()).phase === 'reward_sub') await tap(43, 375);
+        // 「足す・抜く」の報酬なら、カードを選ぶ画面が出るので1枚選ぶ
+        if (await waitPhase(['reward_sub', 'shop', 'deal'], 10000, '報酬を選んだあと') && (await state()).phase === 'reward_sub') {
+          await sleep(300);
+          await tap(43, 375);
+        }
         if (await waitPhase(['shop', 'deal'], 10000, '報酬を選んだあと')) {
           await sleep(500);
           await shot('6_shop_wave2');
