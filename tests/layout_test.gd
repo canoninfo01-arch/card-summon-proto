@@ -65,9 +65,8 @@ func _process(_d: float) -> bool:
 		ro[0] = "drill"
 		main.call("_pick_reward", 0)
 		_check("報酬を選んだあとのお店")
-		main.set("phase", "reward")
-		main.call("_render_rewards")
 		main.call("_set_shop_visible", false)
+		main.call("_offer_rewards")  # 次の調べもののために報酬の画面へ戻す
 	main.call("_open_sub", "recruit")
 	_check("デッキに足すカードを選ぶ")
 	main.call("_open_sub", "select")
