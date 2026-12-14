@@ -7,6 +7,7 @@ const SCREEN := Vector2(390, 844)
 var main: Node
 var started: bool = false
 var problems: Array = []
+var checker = preload("res://tests/ui_check.gd").new()
 
 
 func _initialize() -> void:
@@ -65,9 +66,8 @@ func _process(_d: float) -> bool:
 		ro[0] = "drill"
 		main.call("_pick_reward", 0)
 		_check("報酬を選んだあとのお店")
-		main.set("phase", "reward")
-		main.call("_render_rewards")
 		main.call("_set_shop_visible", false)
+		main.call("_offer_rewards")  # 次の調べもののために報酬の画面へ戻す
 	main.call("_open_sub", "recruit")
 	_check("デッキに足すカードを選ぶ")
 	main.call("_open_sub", "select")
@@ -118,59 +118,5 @@ func _phase_name() -> String:
 
 
 func _check(screen: String) -> void:
-	var boxes: Array = []
-	for c in _all_controls(main.get("ui_root")):
-		if not c.is_visible_in_tree():
-			continue
-		var r: Rect2 = c.get_global_rect()
-		var what: String = _describe(c)
-		if r.position.x < -1 or r.position.y < -1 or r.end.x > SCREEN.x + 1 or r.end.y > SCREEN.y + 1:
-			problems.append("%s：%s が画面の外にはみ出している（%s）" % [screen, what, str(r)])
-		if c is Label:
-			_check_label(screen, c, what)
-		elif c is Button:
-			_check_button(screen, c, what)
-			boxes.append(c)
-	for i in boxes.size():
-		for j in range(i + 1, boxes.size()):
-			var a: Rect2 = boxes[i].get_global_rect().grow(-1)
-			var b: Rect2 = boxes[j].get_global_rect().grow(-1)
-			if a.intersects(b):
-				problems.append("%s：ボタンが重なっている（%s と %s）" % [screen, _describe(boxes[i]), _describe(boxes[j])])
-
-
-func _check_label(screen: String, l: Label, what: String) -> void:
-	if l.text.strip_edges() == "":
-		return
-	var need_h: float = float(l.get_line_count()) * float(l.get_line_height()) + float(l.get_theme_constant("line_spacing")) * float(maxi(0, l.get_line_count() - 1))
-	if need_h > l.size.y + 2.0:
-		problems.append("%s：%s の文字が枠の高さに収まらない（%d行・必要 %d px／枠 %d px）" % [screen, what, l.get_line_count(), int(need_h), int(l.size.y)])
-	if l.autowrap_mode == TextServer.AUTOWRAP_OFF and l.get_minimum_size().x > l.size.x + 2.0:
-		problems.append("%s：%s の文字が枠の幅に収まらない" % [screen, what])
-
-
-func _check_button(screen: String, b: Button, what: String) -> void:
-	if b.text.strip_edges() == "":
-		return
-	var font: Font = b.get_theme_font("font")
-	var fs: int = b.get_theme_font_size("font_size")
-	var sz: Vector2 = font.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-	if sz.x > b.size.x - 4.0 or sz.y > b.size.y - 2.0:
-		problems.append("%s：%s の文字がボタンに収まらない（必要 %dx%d／ボタン %dx%d）" % [screen, what, int(sz.x), int(sz.y), int(b.size.x), int(b.size.y)])
-
-
-func _describe(c: Control) -> String:
-	var t: String = c.text if (c is Label or c is Button) else c.name
-	t = t.replace("\n", " ").strip_edges()
-	if t.length() > 18:
-		t = t.substr(0, 18) + "…"
-	return "%s「%s」" % ["文字" if c is Label else "ボタン", t]
-
-
-func _all_controls(n: Node) -> Array:
-	var out: Array = []
-	for ch in n.get_children():
-		if ch is Control:
-			out.append(ch)
-		out.append_array(_all_controls(ch))
-	return out
+	checker.check(main.get("ui_root"), screen)
+	problems = checker.problems

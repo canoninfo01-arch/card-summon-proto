@@ -29,12 +29,12 @@ const GOLD_MULT := 1.5
 # やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
 const DIFFICULTIES := {
 	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.47, "draw_time": 9.0},
-	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.54, "draw_time": 7.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.49, "draw_time": 7.0},
 	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.63, "draw_time": 6.0},
 }
 
 const CARDS := {
-	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける", "diff": "易しい",
+	"guardian": {"name": "守護者", "letter": "守", "shape": "square", "shape_name": "四角", "desc": "壁\n敵を引きつける\n突撃を止める", "diff": "易しい",
 		"color": Color(0.45, 0.7, 1.0), "hp": 300.0, "atk": 10.0, "range": 6.0, "speed": 45.0, "cd": 1.0, "splash": 0.0, "taunt": true, "radius": 13.0, "row": "front"},
 	"striker": {"name": "剣士", "letter": "剣", "shape": "triangle", "shape_name": "三角", "desc": "近接\n単体に強い\n重装に強い", "diff": "易しい",
 		"color": Color(1.0, 0.6, 0.3), "hp": 110.0, "atk": 30.0, "range": 6.0, "speed": 75.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
@@ -49,7 +49,10 @@ const CARDS := {
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
 	# armor：遠距離攻撃（矢・魔法・竜の息）で受けるダメージの倍率。重装には前衛が要る、というじゃんけんを作るため
-	"tank": {"letter": "重", "color": Color(0.75, 0.3, 0.3), "hp": 260.0, "atk": 20.0, "range": 6.0, "speed": 24.0, "cd": 1.3, "splash": 0.0, "radius": 16.0, "base_dmg": 3, "armor": 0.65},
+	"tank": {"letter": "重", "color": Color(0.75, 0.3, 0.3), "hp": 260.0, "atk": 20.0, "range": 6.0, "speed": 30.0, "cd": 1.3, "splash": 0.0, "radius": 16.0, "base_dmg": 3, "armor": 0.5},
+	# dive：足が速く、後ろの仲間（弓兵・魔導士・竜）めがけて走り込む。近くに守護者がいると止められてそちらと戦う。
+	# 「弓兵ばかり」のように前に壁がない並びを崩すための敵（2026-12-14）
+	"charger": {"letter": "突", "color": Color(1.0, 0.7, 0.2), "hp": 80.0, "atk": 13.0, "range": 6.0, "speed": 95.0, "cd": 0.7, "splash": 0.0, "radius": 10.0, "base_dmg": 1, "dive": true, "armor": 0.7},
 	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1},
 }
 
@@ -57,6 +60,7 @@ const WAVE_TYPES := {
 	"swarm": "群れの波（弱いのが大量に来る）",
 	"tank": "重装の波（硬い。矢や魔法が効きにくい）",
 	"shooter": "射手の波（遠くから撃ってくる）",
+	"charge": "突撃の波（速い敵が後衛を狙う）",
 	"mixed": "混成の波（全部来る）",
 }
 
@@ -191,7 +195,7 @@ func _build_ui() -> void:
 	# デッキに足す・抜くカードを選ぶボタン（5種類）
 	for i in 5:
 		var b := Button.new()
-		b.position = Vector2(8.0 + float(i) * 76.0, 320.0)
+		b.position = Vector2(8.0 + float(i) * 76.0, 300.0)
 		b.size = Vector2(70, 150)
 		b.add_theme_font_size_override("font_size", 15)
 		b.pressed.connect(_on_sub_pressed.bind(i))
@@ -200,10 +204,11 @@ func _build_ui() -> void:
 		sub_buttons.append(b)
 
 	# お店の操作
-	queue_label = _make_label(Vector2(10, 476), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
-	reroll_button = _make_button("入れ替え", Vector2(10, 548), Vector2(116, 56), _shop_reroll)
-	undo_button = _make_button("1枚戻す", Vector2(137, 548), Vector2(116, 56), _shop_undo)
-	start_button = _make_button("描き始める", Vector2(264, 548), Vector2(116, 56), _shop_start)
+	# 前列の仲間（y 610、半径 最大 18 ほど）に重ならないよう、ボタンの下端は 584 まで
+	queue_label = _make_label(Vector2(10, 456), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
+	reroll_button = _make_button("入れ替え", Vector2(10, 528), Vector2(116, 56), _shop_reroll)
+	undo_button = _make_button("1枚戻す", Vector2(137, 528), Vector2(116, 56), _shop_undo)
+	start_button = _make_button("描き始める", Vector2(264, 528), Vector2(116, 56), _shop_start)
 	_set_shop_visible(false)
 
 	reward_label = _make_label(Vector2(10, 772), Vector2(370, 66), 13, HORIZONTAL_ALIGNMENT_LEFT)
@@ -306,6 +311,11 @@ func _show_title() -> void:
 	phase = "title"
 	_set_cards_visible(false)
 	_set_sub_visible(false)
+	_set_shop_visible(false)
+	# 前のゲームの仲間・敵を消す（残っていると、難しさのボタンの後ろに丸が重なって見えていた）
+	allies.clear()
+	enemies.clear()
+	effects.clear()
 	retry_button.visible = false
 	copy_button.visible = false
 	timer_label.text = ""
@@ -363,7 +373,7 @@ func _next_wave() -> void:
 	if wave == MAX_WAVE:
 		next_wave_type = "mixed"
 	else:
-		var keys: Array = ["swarm", "tank", "shooter", "mixed"]
+		var keys: Array = ["swarm", "tank", "shooter", "charge", "mixed"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
 	if wave >= 2:
 		_offer_rewards()
@@ -827,9 +837,16 @@ func _build_wave(kind: String, n: int) -> Array:
 				q.append("shooter")
 			for i in 3:
 				q.append("swarm")
+		"charge":
+			for i in 3 + n:
+				q.append("charger")
+			for i in 3:
+				q.append("swarm")
 		_:
 			for i in 6 + n * 2:
 				q.append("swarm")
+			for i in 1 + int(n / 3):
+				q.append("charger")
 			for i in 1 + int(n / 2):
 				q.append("tank")
 			for i in 2 + int(n / 2):
@@ -1116,6 +1133,8 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	# 守りの陣形：前衛は持ち場の近くまで来た敵にしか向かわない（後衛が先に撃てるように）
 	if is_ally and String(u["row"]) == "front" and int(mods.get("formation", 0)) > 0:
 		aggro = 160.0
+	if not is_ally and bool(ENEMIES[u["role"]].get("dive", false)):
+		return _pick_dive_target(u, foes)
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for f in foes:
@@ -1136,6 +1155,36 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 			best_d = d
 			best = f
 	return best
+
+
+# 突撃兵の狙い：近く（90px 以内）に守護者がいれば止められてそちらと戦う。いなければ後ろの仲間（前衛以外）の一番近い者へ走る。
+# 後ろの仲間がいなければ普通の敵と同じく近くの仲間を狙う
+func _pick_dive_target(u: Dictionary, foes: Array) -> Dictionary:
+	var pos: Vector2 = u["pos"]
+	var wall: Dictionary = {}
+	var wall_d: float = 90.0
+	var back: Dictionary = {}
+	var back_d: float = INF
+	var any: Dictionary = {}
+	var any_d: float = maxf(140.0, float(u["range"]) + 40.0)
+	for f in foes:
+		if float(f["hp"]) <= 0.0:
+			continue
+		var d: float = pos.distance_to(f["pos"])
+		if bool(f["taunt"]) and d < wall_d:
+			wall_d = d
+			wall = f
+		if String(f["row"]) != "front" and d < back_d:
+			back_d = d
+			back = f
+		if d < any_d:
+			any_d = d
+			any = f
+	if not wall.is_empty():
+		return wall
+	if not back.is_empty():
+		return back
+	return any
 
 
 func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:

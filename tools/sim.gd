@@ -12,7 +12,8 @@ extends SceneTree
 #
 # ボットは「腕前」と「カードの選び方」の組み合わせ。
 #   腕前：なぞった線のぶれ（px）と、7秒で描ける回数。人の記録が集まったら、それに合わせて直す
-#   選び方：random（ランダム）/ counter（次の敵に合わせる）/ only_<カード>（そのカードがあれば必ず選ぶ）
+#   選び方：random（ランダム）/ counter（次の敵に合わせる）/ only_<カード>（そのカードしか買わない。なければ入れ替えて探す）
+#          / lean_<カード>（そのカードを先に買い、残りは他のカードで埋める＝〇〇多め）
 #   報酬の選び方（ゲームごとに順番に割り当てる）：random / power（カード強化・代償つき優先）/ combo（組み合わせ・召喚ルール優先）/ safe（すぐ効く優先）
 
 # 人の描き損じに近いぶれ方：図形全体のずれ（offset px）・大きさの違い（scale 比）・ゆるい波打ち（wave px）・細かい震え（jitter px）
@@ -46,6 +47,7 @@ const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
 	"tank": ["striker", "dragon", "archer", "guardian", "mage"],
 	"shooter": ["archer", "dragon", "mage", "striker", "guardian"],
+	"charge": ["guardian", "striker", "dragon", "mage", "archer"],
 	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
 }
 
@@ -90,6 +92,7 @@ func _process(_delta: float) -> bool:
 	var strategies: Array = ["random", "counter"]
 	for card in ["guardian", "striker", "mage", "archer", "dragon"]:
 		strategies.append("only_" + card)
+		strategies.append("lean_" + card)
 	if args.has("strategies"):
 		strategies = Array(String(args["strategies"]).split(","))
 
@@ -162,7 +165,7 @@ func _shop(skill: String, strat: String, bpol: String) -> void:
 	var want: Array = []
 	if strat == "counter":
 		want = COUNTER[String(main.get("next_wave_type"))]
-	elif strat.begins_with("only_"):
+	elif strat.begins_with("only_") or strat.begins_with("lean_"):
 		want = [strat.substr(5)]
 	# 欲しいカードが棚に1枚もなければ、1回だけ入れ替える
 	if not want.is_empty():
@@ -180,6 +183,16 @@ func _shop(skill: String, strat: String, bpol: String) -> void:
 		for i in offer.size():
 			if not bool(offer[i]["sold"]) and int(offer[i]["price"]) <= int(main.get("coins")):
 				cand.append(i)
+		# 「〇〇ばかり」は本当にそのカードしか買わない。棚になければ、コインがあるうちは入れ替えて探す
+		if strat.begins_with("only_"):
+			cand = cand.filter(func(i: int) -> bool: return want.has(String(offer[i]["id"])))
+			if cand.is_empty():
+				var rc: int = int(main.get("REROLL_COST")) + int(main.get("rerolls"))
+				var nxt: float = pace * float(SHAPE_TIME[want[0]])
+				if int(main.get("coins")) >= rc + 2 and used + nxt <= target:
+					main.call("_shop_reroll")
+					continue
+				break
 		if cand.is_empty():
 			break
 		var pick: int = cand[rng.randi_range(0, cand.size() - 1)]
@@ -248,7 +261,7 @@ func _choose_reward(offer: Array, rstrat: String) -> int:
 
 # デッキに足す：「〇〇ばかり」ならそのカード、他はランダム。抜く：「〇〇ばかり」ならそれ以外で一番多いもの、他は一番多いもの
 func _choose_sub(kind: String, options: Array, deck: Array, strat: String) -> int:
-	var fav: String = strat.substr(5) if strat.begins_with("only_") else ""
+	var fav: String = strat.substr(5) if strat.begins_with("only_") or strat.begins_with("lean_") else ""
 	if kind == "recruit":
 		if fav != "" and options.has(fav):
 			return options.find(fav)
@@ -271,7 +284,7 @@ func _choose(hand: Array, wave_type: String, strat: String) -> int:
 			var i: int = hand.find(card)
 			if i != -1:
 				return i
-	elif strat.begins_with("only_"):
+	elif strat.begins_with("only_") or strat.begins_with("lean_"):
 		var i: int = hand.find(strat.substr(5))
 		if i != -1:
 			return i
