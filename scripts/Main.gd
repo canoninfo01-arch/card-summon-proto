@@ -28,8 +28,8 @@ const GOLD_MULT := 1.5
 # draw_time は描く時間（秒）。開発者本人の腕前をボットの「普通」と置いて（tools/sim.gd の SKILLS）、自動プレイで
 # やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
 const DIFFICULTIES := {
-	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.47, "draw_time": 9.0},
-	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.53, "draw_time": 7.0},
+	"easy": {"name": "やさしい", "desc": "敵が弱め\n描く時間 9秒", "growth": 0.43, "draw_time": 9.0},
+	"normal": {"name": "ふつう", "desc": "敵が強くなっていく\n描く時間 7秒", "growth": 0.48, "draw_time": 7.0},
 	"hard": {"name": "むずかしい", "desc": "敵がどんどん強くなる\n描く時間 6秒", "growth": 0.63, "draw_time": 6.0},
 }
 
@@ -71,7 +71,9 @@ const WAVE_TYPES := {
 const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon"]
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
 # 1枚描くと仲間が1体。時間内に描けなかったカードは消える（買いすぎも買わなすぎも損）。余ったコインは持ち越し
-const COIN_INCOME := 14
+# もらえるコイン（ウェーブごと）。前半は 2ずつ、4ウェーブ目からは 1ずつ増える。
+# 序盤はコインが足りず「何を買うか」で迷い、中盤からは描く時間のほうが先に足りなくなって「余りを何に使うか」で迷う
+const INCOME := [8, 10, 12, 14, 15, 16, 17, 18]
 # お店のカード以外の品物（試作）。コインの使い道を増やし、「描ける分だけ全部買う」以外の選び方を作る
 #   sand   ：このウェーブだけ描く時間 +1秒（1つのお店で 2回まで、2回目は 1コイン高い）
 #   train  ：お店ごとに選ばれた1種類の仲間を、ずっと攻撃 +20%（1つのお店で 1回）
@@ -93,7 +95,7 @@ const BOSS_SKILLS := [
 ]
 const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
-const INTEREST_MAX := 5
+const INTEREST_MAX := 2
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
 const FINE_MULT := 1.3  # 上物の強さ
@@ -128,6 +130,7 @@ var queue: Array = []  # 買ったカード（描く順）。{"id", "fine", "pri
 var queue_i: int = 0  # 今描いているカードの番号
 var rerolls: int = 0
 var shop_interest: int = 0
+var shop_income: int = 0
 var goods_bought: Dictionary = {}  # このお店で買った品物の数
 var train_role: String = ""  # このお店で鍛えられる仲間の種類
 var train: Dictionary = {}  # 鍛えた回数（仲間の種類ごと、ずっと続く）
@@ -552,7 +555,8 @@ func _deal() -> void:
 	phase = "shop"
 	# 利子：持っているコイン 5枚ごとに +1（最大 +3）。買いすぎてコインを無駄にすると、次のウェーブの収入も減る
 	shop_interest = mini(INTEREST_MAX, coins / 5)
-	coins += COIN_INCOME + shop_interest
+	shop_income = _income()
+	coins += shop_income + shop_interest
 	rerolls = 0
 	queue.clear()
 	history.clear()
@@ -601,8 +605,7 @@ func _draw_seconds() -> float:
 func _render_shop() -> void:
 	var sh: Dictionary = SHOPS[shop_type]
 	msg_label.text = "%s\n%s" % [sh["name"], sh["desc"]] if String(sh["desc"]) != "" else String(sh["name"])
-	if shop_interest > 0:
-		msg_label.text += "\n（利子 +%dコイン）" % shop_interest
+	msg_label.text += "\n（収入 +%d" % shop_income + ("・利子 +%d）" % shop_interest if shop_interest > 0 else "）")
 	for i in sub_buttons.size():
 		var b: Button = sub_buttons[i]
 		if i >= shop_offer.size():
@@ -662,6 +665,10 @@ func _shop_buy(i: int) -> void:
 	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
 	history.append({"type": "card"})
 	_render_shop()
+
+
+func _income() -> int:
+	return int(INCOME[clampi(wave - 1, 0, INCOME.size() - 1)])
 
 
 func _goods_price(id: String) -> int:
