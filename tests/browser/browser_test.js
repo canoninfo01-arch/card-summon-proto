@@ -1,12 +1,15 @@
 // 書き出した Web 版を、スマホの画面サイズのブラウザ（Chromium）で開いて、実際に遊ぶテスト。
-// 実行：node tests/browser/browser_test.js <書き出したフォルダ> [スクショの出力先]
+// 実行：node tests/browser/browser_test.js <書き出したフォルダ か 公開ページの URL> [スクショの出力先]
+//   URL（https://…）を渡すと、手元のサーバーを立てずにそのページを開く（公開後の確認に使う）
 // 失敗したら終了コード 1。スクショは出力先に保存する（CI では成果物として残す）。
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const ROOT = path.resolve(process.argv[2] || 'build');
+const TARGET = process.argv[2] || 'build';
+const LIVE = /^https?:\/\//.test(TARGET);
+const ROOT = LIVE ? '' : path.resolve(TARGET);
 const OUT = path.resolve(process.argv[3] || 'browser_out');
 const GAME_W = 390; // project.godot の画面の幅（ゲームの座標）
 fs.mkdirSync(OUT, { recursive: true });
@@ -23,8 +26,11 @@ const problems = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${server.address().port}/index.html`;
+  let url = TARGET;
+  if (!LIVE) {
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    url = `http://127.0.0.1:${server.address().port}/index.html`;
+  }
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   page.on('console', (m) => {
@@ -127,7 +133,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   await browser.close();
-  server.close();
+  if (!LIVE) server.close();
   if (problems.length) {
     console.log('ブラウザのテスト：問題あり');
     for (const p of problems) console.log(' - ' + p);

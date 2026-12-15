@@ -85,6 +85,7 @@ jobs:
         run: |
           mkdir -p build
           godot --headless --export-release "Web" build/index.html
+          echo "$GITHUB_SHA" > build/version.txt  # 公開後の確認で、新しい版が出ているかを見分けるため
           ls -la build
 
       # 書き出した Web 版を、スマホの画面サイズのブラウザで開いて遊ぶ（起動・難しさ選び・なぞって召喚・バトル・次のウェーブ）
@@ -153,6 +154,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/configure-pages@v5
         with:
@@ -160,3 +163,36 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # 公開後の確認：公開されたページを実際に開いて、起動・お店・なぞって召喚・バトル・次のウェーブまで遊ぶ
+  # （手元で書き出した版ではなく、本番のページで確かめる。CDN の切り替わりを待ってから始める）
+  live-check:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for the new version
+        run: |
+          URL="${{ needs.deploy.outputs.page_url }}"
+          for i in $(seq 1 40); do
+            v=$(curl -fsS "${URL}version.txt?t=$(date +%s)" || true)
+            if [ "$v" = "$GITHUB_SHA" ]; then echo "新しい版が公開された（${i}回目）"; exit 0; fi
+            sleep 15
+          done
+          echo "::error title=公開後の確認::10分待っても新しい版が公開ページに出なかった（今の版: $v）"
+          exit 1
+
+      - name: Play the live page
+        run: |
+          mkdir -p /tmp/pw && (cd /tmp/pw && npm init -y >/dev/null && npm install --silent playwright@1)
+          (cd /tmp/pw && npx playwright install --with-deps chromium >/dev/null)
+          NODE_PATH=/tmp/pw/node_modules node tests/browser/browser_test.js "${{ needs.deploy.outputs.page_url }}" live_out
+
+      - name: Upload live screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-screenshots
+          path: live_out
+          retention-days: 14

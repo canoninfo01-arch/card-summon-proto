@@ -5,3 +5,4 @@ fonts/
 sim_out/
 *.uid
 browser_out/
+live_out/
