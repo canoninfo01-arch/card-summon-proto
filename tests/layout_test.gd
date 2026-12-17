@@ -22,6 +22,15 @@ func _process(_d: float) -> bool:
 	main.set("sim_mode", true)  # ふわっと出る演出の文字は調べない
 	_check("タイトル")
 	main.call("_on_difficulty_pressed", "normal")
+	_check("編成画面")
+	# 全部解放した状態（ボタンの文字が一番長い）と、何も解放していない状態の両方を見る
+	var keep_unlocked: Array = (main.get("unlocked") as Array).duplicate()
+	main.set("unlocked", main.get("ALL_CARDS").duplicate())
+	main.call("_render_formation")
+	_check("編成画面（全部解放）")
+	main.set("unlocked", keep_unlocked)
+	main.call("_render_formation")
+	main.call("_on_formation_start")  # 編成画面：そのままの編成で始める
 	_check(_phase_name())
 
 	# 報酬を取れるだけ取って、デッキも増やした状態（下の「報酬：…」の行が一番長くなる）

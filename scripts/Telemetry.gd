@@ -186,6 +186,14 @@ func damage(src: Dictionary, dst: Dictionary, amount: float, killed: bool, wave:
 		_add(data["kills"], String(src["role"]), String(dst["role"]), 1.0)
 
 
+# 僧侶の回復。記録の上では「与えたダメージ」の欄に入れる（働きの大きさを比べられるように）
+func heal(src: Dictionary, amount: float) -> void:
+	var a: Dictionary = _units.get(src.get("id", 0), {})
+	if not a.is_empty():
+		a["dmg_dealt"] = float(a["dmg_dealt"]) + amount
+	data["healed"] = float(data.get("healed", 0.0)) + amount
+
+
 func leak(e: Dictionary, allies: Array, wave: int) -> void:
 	var p: Vector2 = e["pos"]
 	var nearest: float = INF

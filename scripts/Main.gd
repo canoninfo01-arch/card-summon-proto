@@ -61,7 +61,34 @@ const CARDS := {
 		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 11.5, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "きれいに\n描くほど\nとても強い", "diff": "難しい",
 		"color": Color(1.0, 0.85, 0.2), "hp": 250.0, "atk": 29.0, "range": 120.0, "speed": 50.0, "cd": 1.25, "splash": 38.0, "taunt": false, "radius": 17.0, "row": "mid"},
+	# ここから下は、条件を満たすと解放されるカード（UNLOCKS）
+	"spear": {"name": "槍兵", "letter": "槍", "shape": "arrow", "shape_name": "矢印", "desc": "近接・長い槍
+突撃兵に
+とても強い", "diff": "易しい",
+		"color": Color(0.95, 0.95, 0.6), "hp": 130.0, "atk": 17.0, "range": 28.0, "speed": 55.0, "cd": 1.0, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
+	"priest": {"name": "僧侶", "letter": "僧", "shape": "heart", "shape_name": "ハート", "desc": "後衛
+傷ついた仲間を
+回復する", "diff": "ふつう",
+		"color": Color(1.0, 0.7, 0.85), "hp": 75.0, "atk": 26.0, "range": 200.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
+	"assassin": {"name": "影の刺客", "letter": "影", "shape": "moon", "shape_name": "三日月", "desc": "前衛を
+飛び越えて
+射手を狙う", "diff": "ふつう",
+		"color": Color(0.55, 0.55, 0.7), "hp": 170.0, "atk": 34.0, "range": 6.0, "speed": 95.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "front"},
 }
+# 最初から使えるカード（並べる順）と、解放されるカード。1回のゲームで使うのは FORMATION_SIZE 種類
+const START_CARDS := ["guardian", "striker", "mage", "archer", "dragon"]
+const ALL_CARDS := ["guardian", "striker", "mage", "archer", "dragon", "spear", "priest", "assassin"]
+const FORMATION_SIZE := 5
+# 編成に入れたカードが、最初の品ぞろえに何枚入るか（書いていないものは 2枚）
+const DECK_COUNT := {"guardian": 3, "dragon": 1}
+# 解放の条件（実績型）。check はゲームの終わりに _check_unlocks で調べる
+const UNLOCKS := {
+	"spear": {"text": "どれかの\n難しさで\n1回クリア", "check": "clear"},
+	"priest": {"text": "仲間を\n30体残して\nクリア", "check": "survive30"},
+	"assassin": {"text": "1ゲームで\n完璧！を\n20回", "check": "perfect20"},
+}
+const UNLOCK_PATH := "user://unlocks.cfg"
+const SPEAR_VS_DIVE := 2.5  # 槍兵が突撃兵（飛び込んでくる敵）に与えるダメージの倍率
 
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
@@ -113,7 +140,7 @@ const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
 const INTEREST_MAX := 2
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
-const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
+const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4, "spear": 2, "priest": 2, "assassin": 2}
 const FINE_MULT := 1.3  # 上物の強さ
 # お店そのものの当たり外れ（weight は出やすさ、n は棚の数、stock は1つの棚に何枚あるか）
 const SHOPS := {
@@ -205,6 +232,11 @@ var card_buttons: Array[Button] = []
 var sub_buttons: Array[Button] = []
 var reward_label: Label
 var sfx: Sfx
+var unlocked: Array = []  # 解放済みのカード（最初から使えるものを含む）
+var formation: Array = []  # このゲームで使うカード（FORMATION_SIZE 種類）
+var formation_buttons: Array[Button] = []
+var formation_start: Button
+var perfect_count: int = 0  # このゲームで「完璧！」を出した回数（解放の条件）
 var sound_button: Button
 const SETTINGS_PATH := "user://settings.cfg"
 
@@ -214,6 +246,7 @@ func _ready() -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	_load_settings()
+	_load_unlocks()
 	_load_font()
 	_build_ui()
 	_show_title()
@@ -349,6 +382,20 @@ func _build_ui() -> void:
 	sound_button = _make_button("音：オン" if sfx.enabled else "音：オフ", Vector2(140, 662), Vector2(110, 40), _on_sound_pressed)
 	sound_button.visible = false
 
+	# 編成画面：使えるカードの中から FORMATION_SIZE 種類を選ぶ（4列×2段）
+	for i in ALL_CARDS.size():
+		var fb := Button.new()
+		fb.position = Vector2(8.0 + float(i % 4) * 95.0, 290.0 + float(i / 4) * 128.0)
+		fb.size = Vector2(89, 120)
+		fb.add_theme_font_size_override("font_size", 14)
+		fb.pressed.connect(_on_formation_pressed.bind(i))
+		fb.pressed.connect(_sfx.bind("tap"))
+		fb.visible = false
+		ui_root.add_child(fb)
+		formation_buttons.append(fb)
+	formation_start = _make_button("この編成で始める", Vector2(85, 560), Vector2(220, 48), _on_formation_start)
+	formation_start.visible = false
+
 
 func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Button:
 	var b := Button.new()
@@ -405,7 +452,7 @@ func _popup(text: String, col: Color) -> void:
 
 
 func _update_top() -> void:
-	if phase == "title":
+	if phase == "title" or phase == "formation":
 		top_label.text = ""
 		return
 	top_label.text = "ウェーブ %d/%d　仲間 %d体（全滅で負け）" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, allies.size()]
@@ -431,11 +478,123 @@ func _show_title() -> void:
 	for b in diff_buttons:
 		b.visible = true
 	sound_button.visible = true
+	for b in formation_buttons:
+		b.visible = false
+	formation_start.visible = false
 
 
 func _on_difficulty_pressed(key: String) -> void:
 	difficulty = key
 	sound_button.visible = false
+	for b in diff_buttons:
+		b.visible = false
+	_show_formation()
+
+
+# ---------------------------------------------------------------- 編成と解放
+
+func _show_formation() -> void:
+	phase = "formation"
+	preview_label.text = "お店に並ぶのは、選んだ%d種類だけ" % FORMATION_SIZE
+	_render_formation()
+	formation_start.visible = true
+
+
+func _render_formation() -> void:
+	msg_label.text = "編成：%d種類を選ぶ（%d/%d）" % [FORMATION_SIZE, formation.size(), FORMATION_SIZE]
+	for i in ALL_CARDS.size():
+		var id: String = ALL_CARDS[i]
+		var b: Button = formation_buttons[i]
+		var c: Dictionary = CARDS[id]
+		b.visible = true
+		if unlocked.has(id):
+			b.disabled = false
+			b.text = "%s%s\n%s\n%s" % ["✔ " if formation.has(id) else "", c["name"], c["letter"], c["shape_name"]]
+			b.modulate = Color(1, 1, 1) if formation.has(id) else Color(0.6, 0.6, 0.6)
+		else:
+			b.disabled = true
+			b.text = "？？？\n%s" % String(UNLOCKS[id]["text"])
+			b.modulate = Color(1, 1, 1)
+	formation_start.disabled = formation.size() != FORMATION_SIZE
+
+
+func _on_formation_pressed(i: int) -> void:
+	if phase != "formation":
+		return
+	var id: String = ALL_CARDS[i]
+	if not unlocked.has(id):
+		return
+	if formation.has(id):
+		formation.erase(id)
+	elif formation.size() < FORMATION_SIZE:
+		formation.append(id)
+	_render_formation()
+
+
+func _on_formation_start() -> void:
+	if phase != "formation" or formation.size() != FORMATION_SIZE:
+		return
+	for b in formation_buttons:
+		b.visible = false
+	formation_start.visible = false
+	_save_unlocks()
+	_new_game()
+
+
+# 編成から最初の品ぞろえを作る（守護者 3枚・竜 1枚・ほか 2枚）
+func _formation_deck() -> Array:
+	var out: Array = []
+	for id in ALL_CARDS:
+		if formation.has(id):
+			for k in int(DECK_COUNT.get(id, 2)):
+				out.append(id)
+	return out
+
+
+func _load_unlocks() -> void:
+	unlocked = START_CARDS.duplicate()
+	formation = START_CARDS.duplicate()
+	var cf := ConfigFile.new()
+	if cf.load(UNLOCK_PATH) != OK:
+		return
+	for id in cf.get_value("unlock", "cards", []):
+		if CARDS.has(id) and not unlocked.has(id):
+			unlocked.append(id)
+	var f: Array = cf.get_value("unlock", "formation", [])
+	f = f.filter(func(id) -> bool: return unlocked.has(id))
+	if f.size() == FORMATION_SIZE:
+		formation = f
+
+
+func _save_unlocks() -> void:
+	if sim_mode:
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("unlock", "cards", unlocked)
+	cf.set_value("unlock", "formation", formation)
+	cf.save(UNLOCK_PATH)
+
+
+# ゲームの終わりに、解放の条件を満たしたカードを調べる。新しく解放したものを返す
+func _check_unlocks(win: bool) -> Array:
+	var got: Array = []
+	for id in UNLOCKS:
+		if unlocked.has(id):
+			continue
+		var ok: bool = false
+		match String(UNLOCKS[id]["check"]):
+			"clear":
+				ok = win
+			"survive30":
+				ok = win and allies.size() >= 30
+			"perfect20":
+				ok = perfect_count >= 20
+		if ok:
+			unlocked.append(id)
+			got.append(id)
+	if not got.is_empty():
+		_save_unlocks()
+	return got
 	_new_game()
 
 
@@ -452,7 +611,9 @@ func _new_game() -> void:
 	spawn_queue.clear()
 	hand.clear()
 	discard.clear()
-	deck = DECK.duplicate()
+	deck = _formation_deck()
+	Rewards.formation = formation.duplicate()
+	perfect_count = 0
 	coins = 0
 	fallen.clear()
 	ritual_used = false
@@ -475,7 +636,7 @@ func _new_game() -> void:
 	retry_button.visible = false
 	copy_button.visible = false
 	msg_label.text = ""
-	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty}
+	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty, "formation": formation.duplicate()}
 	meta.merge(sim_meta, true)
 	telemetry.start_game(meta)
 	if carried > 0:
@@ -620,7 +781,7 @@ func _update_reward_label() -> void:
 		var n: int = mods[id]
 		names.append(String(Rewards.LIST[id]["name"]) + ("×%d" % n if n > 1 else ""))
 	var counts: Array = []
-	for c in CARDS:
+	for c in ALL_CARDS:
 		if deck.count(c) > 0:
 			counts.append("%s%d" % [CARDS[c]["letter"], deck.count(c)])
 	reward_label.text = "報酬：" + ("、".join(names) if not names.is_empty() else "なし") + "\n品ぞろえ（お店に並ぶ割合）：" + " ".join(counts)
@@ -638,14 +799,14 @@ func _deal() -> void:
 	history.clear()
 	goods_bought = {}
 	shop_time_bonus = 0.0
-	var roles: Array = CARDS.keys()
+	var roles: Array = formation
 	train_role = roles[rng.randi_range(0, roles.size() - 1)]
 	var total: int = 0
 	for k in SHOPS:
-		total += int(SHOPS[k]["weight"])
+		total += _shop_weight(k)
 	var r: int = rng.randi_range(1, total)
 	for k in SHOPS:
-		r -= int(SHOPS[k]["weight"])
+		r -= _shop_weight(k)
 		if r <= 0:
 			shop_type = k
 			break
@@ -659,6 +820,13 @@ func _deal() -> void:
 	_set_cards_visible(false)  # 報酬の3択のボタンを消す（消し忘れると、お店の品物に重なって見えていた）
 	_set_shop_visible(true)
 	_render_shop()
+
+
+# 竜を編成に入れていなければ、竜の巣は出ない
+func _shop_weight(k: String) -> int:
+	if k == "dragon" and not formation.has("dragon"):
+		return 0
+	return int(SHOPS[k]["weight"])
 
 
 func _stock_shop() -> void:
@@ -960,6 +1128,8 @@ func _finish_lap(t: PackedVector2Array) -> void:
 			card_times.pop_front()
 	last_lap_left = draw_time_left
 	var perfect: bool = q >= PERFECT_Q
+	if perfect:
+		perfect_count += 1
 	var gold: bool = perfect and rng.randf() < GOLD_CHANCE
 	var made: Array = []
 	# 二刀の陣：「完璧！」で描けたときだけ剣士が2体（どちらも 70% の強さ）。前は毎回2体で、仲間が増えすぎた
@@ -1128,6 +1298,13 @@ func _game_over(win: bool) -> void:
 		msg_label.text = "%s\nウェーブ %d で敗北" % [head, wave]
 		if ritual_outcome == "carry":
 			msg_label.text += "\n次は +%dコインで始まる" % CARRY_COINS
+	var got: Array = [] if sim_mode else _check_unlocks(win)
+	if not got.is_empty():
+		var names: Array = []
+		for id in got:
+			names.append(String(CARDS[id]["name"]))
+		preview_label.text = "新しい仲間が使えるようになった！\n" + "・".join(names)
+		_sfx("jackpot")
 	retry_button.visible = true
 	copy_button.visible = not sim_mode
 
@@ -1488,6 +1665,9 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 	u["flash"] = maxf(float(u["flash"]) - delta, 0.0)
 	var pos: Vector2 = u["pos"]
 	var speed: float = u["speed"]
+	# 僧侶は攻撃しない。射程の中で一番傷ついた仲間を回復する
+	if is_ally and String(u["role"]) == "priest":
+		return _priest(u, delta)
 	var target: Dictionary = _pick_target(u, foes, is_ally)
 	if target.is_empty():
 		var dest: Vector2 = u["home"] if is_ally else Vector2(pos.x, ENEMY_STOP_Y)
@@ -1505,8 +1685,44 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 	return "wait"
 
 
+# 僧侶：持ち場に立ったまま、射程の中で一番HPの減っている仲間を回復する
+func _priest(u: Dictionary, delta: float) -> String:
+	u["pos"] = (u["pos"] as Vector2).move_toward(u["home"], float(u["speed"]) * delta)
+	var best: Dictionary = {}
+	var best_lost: float = 0.0
+	for a in allies:
+		if a == u or float(a["hp"]) <= 0.0:
+			continue
+		var lost: float = float(a["max_hp"]) - float(a["hp"])
+		if lost > best_lost and (a["pos"] as Vector2).distance_to(u["pos"]) <= float(u["range"]):
+			best_lost = lost
+			best = a
+	if best.is_empty():
+		return "idle"
+	if float(u["cd"]) > 0.0:
+		return "wait"
+	u["cd"] = u["cd_max"]
+	var amount: float = minf(best_lost, float(u["atk"]) * _dyn_atk(u))
+	best["hp"] = float(best["hp"]) + amount
+	effects.append({"type": "shot", "from": u["pos"], "to": best["pos"], "ttl": 0.2, "max": 0.2, "color": Color(0.5, 1.0, 0.6)})
+	telemetry.heal(u, amount)
+	return "attack"
+
+
 func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	var pos: Vector2 = u["pos"]
+	# 影の刺客：射手がいれば、どこにいても一番近い射手を狙う
+	if is_ally and String(u["role"]) == "assassin":
+		var sb: Dictionary = {}
+		var sd: float = INF
+		for f in foes:
+			if float(f["hp"]) > 0.0 and String(f["role"]) == "shooter":
+				var d0: float = pos.distance_to(f["pos"])
+				if d0 < sd:
+					sd = d0
+					sb = f
+		if not sb.is_empty():
+			return sb
 	var aggro: float = 320.0 if is_ally else maxf(140.0, float(u["range"]) + 40.0)
 	# 前衛は出すぎない：持ち場から縦に 200 以内の敵だけに向かう。後衛（弓兵・魔導士）が撃つ間を作るため。
 	# 以前は前衛も 320 まで走っていき、足の速い剣士が後衛の届く前に敵を倒し切っていた
@@ -1620,6 +1836,9 @@ func _pick_dive_target(u: Dictionary, foes: Array) -> Dictionary:
 
 func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:
 	var dmg: float = float(u["atk"]) * _dyn_atk(u)
+	# 槍兵は、飛び込んでくる敵（突撃兵、突進中のボス）に強い
+	if String(u["role"]) == "spear" and int(target["side"]) == 1 and (bool(ENEMIES[target["role"]].get("dive", false)) or bool(target.get("diving", false))):
+		dmg *= SPEAR_VS_DIVE
 	var tpos: Vector2 = target["pos"]
 	var splash: float = u["splash"]
 	var col: Color = u["color"]

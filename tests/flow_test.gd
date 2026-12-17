@@ -45,6 +45,15 @@ func _process(_d: float) -> bool:
 	for g in GAMES:
 		_check("タイトル")
 		main.call("_on_difficulty_pressed", diffs[g % diffs.size()])
+		# 1ゲームおきに、全部解放して新しいカードを含む編成で遊ぶ（槍兵・僧侶・影の刺客の画面も通す）
+		if g % 2 == 1:
+			var all: Array = (main.get("ALL_CARDS") as Array).duplicate()
+			main.set("unlocked", all.duplicate())
+			all.shuffle()
+			main.set("formation", all.slice(0, 5))
+			main.call("_render_formation")
+			_check("編成画面（新しいカード入り）")
+		main.call("_on_formation_start")
 		_play_one_game(g)
 		print("ゲーム %d：%s ウェーブ %d まで・仲間 %d体" % [g + 1, String(main.get("difficulty")), int(main.get("wave")), (main.get("allies") as Array).size()])
 		_check("終わりの画面")

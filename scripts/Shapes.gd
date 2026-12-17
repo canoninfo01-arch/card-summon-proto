@@ -17,6 +17,23 @@ static func polyline(id: String) -> PackedVector2Array:
 				pts.append(Vector2(cos(a), sin(a)) * 0.9)
 		"bolt":
 			pts = PackedVector2Array([Vector2(-0.25, -1.0), Vector2(0.55, -0.25), Vector2(-0.45, 0.2), Vector2(0.35, 1.0)])
+		"arrow":
+			# 下から上へ1本、先で左へ折り返し、戻って右へ（一筆で描ける矢印）
+			pts = PackedVector2Array([Vector2(0.0, 1.0), Vector2(0.0, -1.0), Vector2(-0.6, -0.4), Vector2(0.0, -1.0), Vector2(0.6, -0.4)])
+		"heart":
+			for i in 41:
+				var t: float = TAU * float(i) / 40.0
+				var x: float = 16.0 * pow(sin(t), 3)
+				var y: float = 13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t)
+				pts.append(Vector2(x, -y - 2.0) / 17.0)
+		"moon":
+			# 外側の弧（左に膨らむ）と内側の弧で閉じた三日月
+			for i in 21:
+				var a: float = PI / 2.0 + PI * float(i) / 20.0
+				pts.append(Vector2(cos(a), -sin(a)) * 0.95)
+			for i in range(1, 21):
+				var a2: float = 3.0 * PI / 2.0 - PI * float(i) / 20.0
+				pts.append(Vector2(cos(a2) * 0.35, -sin(a2) * 0.95))
 		"star":
 			for i in 6:
 				var a: float = -PI / 2.0 + TAU * float((i * 2) % 5) / 5.0

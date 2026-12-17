@@ -52,6 +52,7 @@ func _process(_delta: float) -> bool:
 		push_error("最初がタイトル画面になっていない: " + String(main.get("phase")))
 		ok = false
 	main.call("_on_difficulty_pressed", "easy")
+	main.call("_on_formation_start")  # 編成画面：そのままの編成で始める
 	if String(main.get("phase")) == "title" or String(main.get("difficulty")) != "easy":
 		push_error("難しさを選んでも始まらない")
 		ok = false

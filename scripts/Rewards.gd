@@ -33,6 +33,10 @@ const LIST := {
 
 # デッキの枚数の決まり（「竜ばかり」のような偏りを作りすぎないため）
 const DECK_MIN := 5
+# このゲームの編成（Main が _new_game で入れる）。品ぞろえに足せるのも、カード用の報酬が出るのも、この中のカードだけ
+static var formation: Array = ["guardian", "striker", "mage", "archer", "dragon"]
+# そのカードが編成にないと意味のない報酬
+const NEEDS := {"drill": ["striker"], "twin": ["striker"], "book": ["mage"], "pact": ["dragon"], "aura": ["guardian"]}
 const COPY_MAX := 4
 const COPY_MAX_DRAGON := 2
 
@@ -61,6 +65,12 @@ static func offer(rng: RandomNumberGenerator, ctx: Dictionary) -> Array:
 static func _available(id: String, ctx: Dictionary) -> bool:
 	var mods: Dictionary = ctx["mods"]
 	if int(mods.get(id, 0)) >= int(LIST[id]["max"]):
+		return false
+	if NEEDS.has(id):
+		for c in NEEDS[id]:
+			if not formation.has(c):
+				return false
+	if id == "aura" and not (formation.has("archer") or formation.has("mage")):
 		return false
 	match id:
 		"wall":
@@ -93,7 +103,7 @@ static func _weighted(rng: RandomNumberGenerator, pool: Array, stage: String, ct
 # デッキに足せるカード
 static func addable(deck: Array) -> Array:
 	var out: Array = []
-	for c in ["guardian", "striker", "mage", "archer", "dragon"]:
+	for c in formation:
 		var cap: int = COPY_MAX_DRAGON if c == "dragon" else COPY_MAX
 		if deck.count(c) < cap:
 			out.append(c)
@@ -105,7 +115,7 @@ static func removable(deck: Array) -> Array:
 	var out: Array = []
 	if deck.size() <= DECK_MIN:
 		return out
-	for c in ["guardian", "striker", "mage", "archer", "dragon"]:
+	for c in formation:
 		if deck.has(c):
 			out.append(c)
 	return out

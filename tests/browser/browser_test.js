@@ -73,7 +73,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (!(await waitPhase(['title'], 10000, 'タイトル'))) throw new Error('タイトルが出ない');
   // 「ふつう」のボタン（タイトルの2つ目）
   await tap(195, 472);
-  await waitPhase(['deal', 'shop'], 10000, '難しさを選んだあと');
+  // 編成画面：そのままの編成で「この編成で始める」
+  if (await waitPhase(['formation', 'deal', 'shop'], 10000, '難しさを選んだあと')) {
+    const f = await state();
+    if (f && f.phase === 'formation') {
+      await shot('2a_formation');
+      await tap(195, 584);
+    }
+  }
+  await waitPhase(['deal', 'shop'], 10000, '編成のあと');
   await shot('2_choose');
 
   // カードを選ぶ（手札の1枚目）。お店の版なら1つ目の棚を2回買って「描き始める」
