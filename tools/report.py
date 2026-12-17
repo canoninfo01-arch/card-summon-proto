@@ -348,7 +348,7 @@ def report(games):
     # ------------------------------------------------ お店（試作）
     sw = [w for g in sim for w in g["waves"] if "shop" in w]
     if sw:
-        SHOP_NAME = {"normal": "いつもの店", "bargain": "掘り出し市", "master": "名匠の店", "dragon": "竜の巣", "poor": "品薄の店"}
+        SHOP_NAME = {"normal": "いつもの店", "bargain": "掘り出し市", "master": "名匠の店", "dragon": "竜の巣", "poor": "品薄の店", "reinforce": "援軍の市"}
         L.append("## お店と時間の配分（試作）\n")
         L.append("- 何枚買うか：just＝自分のペースぴったり／over＝2枚ぶん買いすぎ／under＝2枚ぶん控えめ（ボットごとに順番に割り当て）\n")
         rows = []

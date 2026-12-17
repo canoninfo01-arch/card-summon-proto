@@ -123,6 +123,16 @@ func goods_bought(id: String, n: int = 1) -> void:
 	_wave["goods"] = d
 
 
+# 店に賭けた（払ったコインと、出たお店）
+func shop_bet(cost: int, kind: String) -> void:
+	if _wave.is_empty():
+		return
+	var b: Array = _wave.get("bets", [])
+	b.append({"cost": cost, "shop": kind})
+	_wave["bets"] = b
+	_wave["shop_final"] = kind
+
+
 # ボスが技を使った回数（技ごと）
 func boss_skill(id: String) -> void:
 	if _wave.is_empty():

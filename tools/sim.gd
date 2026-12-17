@@ -48,7 +48,10 @@ const BUY_POLICIES := ["just", "over", "under"]
 #   train：先に「鍛える」を買う
 #   save ：6ウェーブ目までは利子が最大（25コイン以上）になるよう貯め、7・8ウェーブ目にまとめて使う
 #   smart：カードを買ったあと、余ったコインで 修理（陣地HP 14以下）→ 鍛える → 時の砂＋カード
-const GOODS_POLICIES := ["none", "time", "train", "save", "smart"]
+#   bet  ：smart と同じ。ただし前の戦闘で崩れたら（仲間が3分の1以下）、援軍の市が出るまで店に賭ける
+#   bank ：bet と同じ。ただし崩れていないときは BANK_KEEP コインを残しておく（崩れたときの賭け金）
+const GOODS_POLICIES := ["none", "time", "train", "save", "smart", "bet", "bank"]
+const BANK_KEEP := 10
 
 const COUNTER := {
 	"swarm": ["mage", "dragon", "guardian", "archer", "striker"],
@@ -178,6 +181,13 @@ func _shop(skill: String, strat: String, bpol: String, gpol: String = "smart") -
 	var pace: float = PACE[skill]
 	var w: int = int(main.get("wave"))
 	var keep: int = 0  # 残しておきたいコイン
+	var crashed: bool = int(main.get("battle_start_allies")) >= 8 and int(main.get("allies").size()) * 3 <= int(main.get("battle_start_allies"))
+	if gpol in ["bet", "bank"] and crashed and main.has_method("_shop_bet"):
+		# 援軍の市が出るまで賭ける。カード3枚ぶん（約9コイン）は残す
+		while String(main.get("shop_type")) != "reinforce" and int(main.get("coins")) >= int(main.call("_bet_cost")) + 9:
+			main.call("_shop_bet")
+	if gpol == "bank" and not crashed:
+		keep = mini(BANK_KEEP, maxi(0, int(main.get("coins")) - 6))
 	if gpol != "none" and int(main.get("base_hp")) <= 8:
 		_goods("repair")
 	match gpol:
@@ -196,13 +206,14 @@ func _shop(skill: String, strat: String, bpol: String, gpol: String = "smart") -
 			else:
 				keep = mini(25, int(main.get("coins")) - 6)  # カード3枚ぶん（6コイン）は使う
 	_buy_cards(pace, strat, bpol, keep)
-	if gpol == "smart":
+	if gpol in ["smart", "bet", "bank"]:
 		if int(main.get("base_hp")) <= 14:
 			_goods("repair")
-		_goods("train")
+		if int(main.get("coins")) - 4 >= keep:
+			_goods("train")
 		# 時の砂を買って、伸びた1秒でもう1枚描く
-		if int(main.get("coins")) >= 2 + 2 and _goods("sand"):
-			_buy_cards(pace, strat, bpol, 0)
+		if int(main.get("coins")) >= 2 + 2 + keep and _goods("sand"):
+			_buy_cards(pace, strat, bpol, keep)
 	main.call("_shop_start")
 
 

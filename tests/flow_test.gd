@@ -101,6 +101,9 @@ func _shop() -> void:
 	if rng.randf() < 0.3 and not bool(main.get("reroll_button").disabled):
 		main.call("_shop_reroll")
 		_check("お店で入れ替えたあと")
+	if main.has_method("_shop_bet") and rng.randf() < 0.3 and not bool(main.get("bet_button").disabled):
+		main.call("_shop_bet")
+		_check("店に賭けたあと（%s）" % String(main.get("shop_type")))
 	var want: int = rng.randi_range(0, 7)
 	for k in 12:
 		var offer: Array = main.get("shop_offer")

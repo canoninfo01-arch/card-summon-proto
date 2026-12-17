@@ -106,7 +106,14 @@ const SHOPS := {
 	"master": {"name": "名匠の店", "desc": "おっ！ 上物（1.3倍）。少し高い", "weight": 10, "n": 4, "stock": 2, "price": 1, "fine": true},
 	"dragon": {"name": "竜の巣", "desc": "おっ！ 竜が安く並んでいる", "weight": 8, "n": 5, "stock": 2, "price": 0, "dragons": 1},
 	"poor": {"name": "品薄の店", "desc": "品が少なく、割高…", "weight": 13, "n": 3, "stock": 1, "price": 1},
+	# 援軍の市：ふだんは出ない。「店に賭ける」でだけ出る大当たり。1枚描くと仲間が3体出る
+	"reinforce": {"name": "援軍の市", "desc": "大当たり！ 1枚で3体出る", "weight": 0, "n": 4, "stock": 2, "price": 1, "double": true},
 }
+# 店に賭ける：コインを払って、お店そのものを引き直す。払うたびに値段が上がる。外れ（品薄の店）もある
+const BET_COST := 4
+const REINFORCE_EXTRA := 2  # 援軍の市のカードで増える仲間の数（1枚で 1+この数）
+const BET_STEP := 3
+const BET_WEIGHTS := {"reinforce": 30, "bargain": 15, "master": 15, "dragon": 15, "poor": 25}
 const ROW_Y := {"front": 610.0, "mid": 655.0, "back": 700.0}
 
 var phase: String = ""
@@ -131,6 +138,9 @@ var queue_i: int = 0  # 今描いているカードの番号
 var rerolls: int = 0
 var shop_interest: int = 0
 var shop_income: int = 0
+var shop_bets: int = 0  # このお店で賭けた回数
+var battle_start_allies: int = 0  # 前の戦闘が始まったときの仲間の数（ボットが崩れたかを見る）
+var bet_button: Button
 var goods_bought: Dictionary = {}  # このお店で買った品物の数
 var train_role: String = ""  # このお店で鍛えられる仲間の種類
 var train: Dictionary = {}  # 鍛えた回数（仲間の種類ごと、ずっと続く）
@@ -244,9 +254,12 @@ func _build_ui() -> void:
 		gb.add_theme_font_size_override("font_size", 13)
 		goods_buttons.append(gb)
 	queue_label = _make_label(Vector2(10, 462), Vector2(370, 64), 16, HORIZONTAL_ALIGNMENT_CENTER)
-	reroll_button = _make_button("入れ替え", Vector2(10, 528), Vector2(116, 56), _shop_reroll)
-	undo_button = _make_button("1枚戻す", Vector2(137, 528), Vector2(116, 56), _shop_undo)
-	start_button = _make_button("描き始める", Vector2(264, 528), Vector2(116, 56), _shop_start)
+	reroll_button = _make_button("入れ替え", Vector2(10, 528), Vector2(88, 56), _shop_reroll)
+	bet_button = _make_button("店に賭ける", Vector2(104, 528), Vector2(88, 56), _shop_bet)
+	undo_button = _make_button("1枚戻す", Vector2(198, 528), Vector2(88, 56), _shop_undo)
+	start_button = _make_button("描き始める", Vector2(292, 528), Vector2(88, 56), _shop_start)
+	for b in [reroll_button, bet_button, undo_button, start_button]:
+		b.add_theme_font_size_override("font_size", 15)
 	_set_shop_visible(false)
 
 	reward_label = _make_label(Vector2(10, 772), Vector2(370, 66), 13, HORIZONTAL_ALIGNMENT_LEFT)
@@ -297,7 +310,7 @@ func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Butt
 
 
 func _set_shop_visible(v: bool) -> void:
-	for c in [queue_label, reroll_button, undo_button, start_button]:
+	for c in [queue_label, reroll_button, bet_button, undo_button, start_button]:
 		c.visible = v
 	for c in goods_buttons:
 		c.visible = v
@@ -388,6 +401,7 @@ func _new_game() -> void:
 	coins = 0
 	train = {}
 	shop_time_bonus = 0.0
+	battle_start_allies = 0
 	queue.clear()
 	shop_offer.clear()
 	card_times.clear()
@@ -558,6 +572,7 @@ func _deal() -> void:
 	shop_income = _income()
 	coins += shop_income + shop_interest
 	rerolls = 0
+	shop_bets = 0
 	queue.clear()
 	history.clear()
 	goods_bought = {}
@@ -589,12 +604,12 @@ func _stock_shop() -> void:
 	var sh: Dictionary = SHOPS[shop_type]
 	shop_offer.clear()
 	for k in int(sh.get("dragons", 0)):
-		shop_offer.append({"id": "dragon", "price": 3, "fine": false, "stock": int(sh["stock"]), "sold": false})
+		shop_offer.append({"id": "dragon", "price": 3, "fine": false, "double": false, "stock": int(sh["stock"]), "sold": false})
 	while shop_offer.size() < int(sh["n"]):
 		var id: String = deck[rng.randi_range(0, deck.size() - 1)]
 		if id == "dragon" and int(sh.get("dragons", 0)) > 0:
 			continue  # 竜の巣では、安い竜の棚と別に定価の竜を並べない（まぎらわしいため）
-		shop_offer.append({"id": id, "price": maxi(1, int(CARD_PRICE[id]) + int(sh["price"])), "fine": bool(sh.get("fine", false)), "stock": int(sh["stock"]), "sold": false})
+		shop_offer.append({"id": id, "price": maxi(1, int(CARD_PRICE[id]) + int(sh["price"])), "fine": bool(sh.get("fine", false)), "double": bool(sh.get("double", false)), "stock": int(sh["stock"]), "sold": false})
 
 
 # 今の描く時間（時の砂を含む）
@@ -618,12 +633,13 @@ func _render_shop() -> void:
 			b.text = "%s\n%s\n買った" % [c["name"], c["letter"]]
 			b.disabled = true
 		else:
-			b.text = "%s\n%s\n%s%dコイン\n残り%d" % [c["name"], c["letter"], "上物\n" if bool(o["fine"]) else "", int(o["price"]), int(o["stock"])]
+			var tag: String = "上物\n" if bool(o["fine"]) else ("3体\n" if bool(o.get("double", false)) else "")
+			b.text = "%s\n%s\n%s%dコイン\n残り%d" % [c["name"], c["letter"], tag, int(o["price"]), int(o["stock"])]
 			b.disabled = int(o["price"]) > coins
 		b.add_theme_color_override("font_color", c["color"])
 	var letters: Array = []
 	for q in queue:
-		letters.append(String(CARDS[q["id"]]["letter"]) + ("+" if bool(q["fine"]) else ""))
+		letters.append(String(CARDS[q["id"]]["letter"]) + ("+" if bool(q["fine"]) else "") + ("×3" if bool(q.get("double", false)) else ""))
 	var line1: String = "描く順：" + ("→".join(letters) if not letters.is_empty() else "まだ買っていない") + "（%d枚）" % queue.size()
 	var line2: String = "所持 %dコイン　描く時間 %.1f秒" % [coins, _draw_seconds()]
 	if card_times.size() >= 3:
@@ -636,6 +652,8 @@ func _render_shop() -> void:
 	var cost: int = REROLL_COST + rerolls
 	reroll_button.text = "入れ替え\n%dコイン" % cost
 	reroll_button.disabled = coins < cost
+	bet_button.text = "店に賭ける\n%dコイン" % _bet_cost()
+	bet_button.disabled = coins < _bet_cost()
 	undo_button.disabled = history.is_empty()
 	for i in GOODS_ORDER.size():
 		var gid: String = GOODS_ORDER[i]
@@ -662,7 +680,7 @@ func _shop_buy(i: int) -> void:
 	coins -= int(o["price"])
 	o["stock"] = int(o["stock"]) - 1
 	o["sold"] = int(o["stock"]) <= 0
-	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
+	queue.append({"id": o["id"], "fine": o["fine"], "double": bool(o.get("double", false)), "price": o["price"], "slot": i})
 	history.append({"type": "card"})
 	_render_shop()
 
@@ -735,6 +753,34 @@ func _shop_reroll() -> void:
 	for q in queue:
 		q["slot"] = -1  # 入れ替えた後は、戻しても棚には戻らない（コインは戻る）
 	_stock_shop()
+	_render_shop()
+
+
+func _bet_cost() -> int:
+	return BET_COST + BET_STEP * shop_bets
+
+
+# 店に賭ける：お店そのものを引き直す。当たれば援軍の市など、外れれば品薄の店。
+# 買ったカードは描く順に残る（入れ替えと同じ）。賭けたコインは戻らない
+func _shop_bet() -> void:
+	var cost: int = _bet_cost()
+	if phase != "shop" or coins < cost:
+		return
+	coins -= cost
+	shop_bets += 1
+	var total: int = 0
+	for k in BET_WEIGHTS:
+		total += int(BET_WEIGHTS[k])
+	var r: int = rng.randi_range(1, total)
+	for k in BET_WEIGHTS:
+		r -= int(BET_WEIGHTS[k])
+		if r <= 0:
+			shop_type = k
+			break
+	for q in queue:
+		q["slot"] = -1
+	_stock_shop()
+	telemetry.shop_bet(cost, shop_type)
 	_render_shop()
 
 
@@ -866,6 +912,9 @@ func _finish_lap(t: PackedVector2Array) -> void:
 		made.append(_make_ally(chosen, q, gold, fine))
 	if perfect and int(mods.get("blessing", 0)) > 0:
 		made.append(_make_ally(chosen, q, false, fine))
+	if bool(queue[queue_i].get("double", false)):
+		for k in REINFORCE_EXTRA:
+			made.append(_make_ally(chosen, q, false, fine))  # 援軍の市のカード：もう1体
 	pending.append_array(made)
 	telemetry.lap(q, cov, float(r["precision"]), gold, made.size())
 	var u: Dictionary = made[0]
@@ -928,6 +977,7 @@ func _start_battle() -> void:
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
+	battle_start_allies = allies.size()
 	telemetry.battle_started(allies.size())
 
 
