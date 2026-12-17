@@ -37,6 +37,10 @@ const CARRY_PATH := "user://carry.cfg"
 # 「完璧！」で描いたとき、この確率で金色の仲間が出る（強さ GOLD_MULT 倍）。上手く描くほど当たりを引ける
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
+# 竜の強さの伸び方（正確さ 0% → DRAGON_M0 倍、100% → DRAGON_M0 + DRAGON_SLOPE 倍、完璧ならさらに DRAGON_PERFECT 倍）
+const DRAGON_M0 := 0.25
+const DRAGON_SLOPE := 1.15
+const DRAGON_PERFECT := 1.2
 # 難しさ。growth は敵がウェーブごとに強くなる割合（HP と攻撃。8ウェーブ目は 1 + 7 × これ 倍）、
 # draw_time は描く時間（秒）。開発者本人の腕前をボットの「普通」と置いて（tools/sim.gd の SKILLS）、自動プレイで
 # やさしいは「下手」が約5〜6割、ふつうは「普通」が約7〜8割、むずかしいは「上手い」が約5割・「普通」が約1〜2割勝てるように合わせた
@@ -55,8 +59,8 @@ const CARDS := {
 		"color": Color(0.75, 0.5, 1.0), "hp": 60.0, "atk": 12.0, "range": 150.0, "speed": 40.0, "cd": 1.5, "splash": 55.0, "taunt": false, "radius": 10.0, "row": "back"},
 	"archer": {"name": "弓兵", "letter": "弓", "shape": "bolt", "shape_name": "稲妻", "desc": "遠距離・単体\n射手に強い", "diff": "ふつう",
 		"color": Color(0.4, 1.0, 0.5), "hp": 65.0, "atk": 11.5, "range": 190.0, "speed": 45.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "back"},
-	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "何でも強い\n数は出にくい", "diff": "難しい",
-		"color": Color(1.0, 0.85, 0.2), "hp": 200.0, "atk": 22.0, "range": 120.0, "speed": 50.0, "cd": 1.3, "splash": 35.0, "taunt": false, "radius": 17.0, "row": "mid"},
+	"dragon": {"name": "竜", "letter": "竜", "shape": "star", "shape_name": "星", "desc": "きれいに\n描くほど\nとても強い", "diff": "難しい",
+		"color": Color(1.0, 0.85, 0.2), "hp": 250.0, "atk": 29.0, "range": 120.0, "speed": 50.0, "cd": 1.25, "splash": 38.0, "taunt": false, "radius": 17.0, "row": "mid"},
 }
 
 const ENEMIES := {
@@ -1194,7 +1198,13 @@ func _take_carry() -> int:
 func _make_ally(role: String, q: float, gold: bool = false, factor: float = 1.0) -> Dictionary:
 	var c: Dictionary = CARDS[role]
 	# 正確さ 0% → 0.35倍、100% → 1.3倍
-	var m: float = (0.35 + 0.95 * q) * factor * (GOLD_MULT if gold else 1.0)
+	var m: float = 0.35 + 0.95 * q
+	# 竜は星（一番描きにくい形）なので、きれいに描くほど大きく伸びる。完璧ならさらに強い
+	if role == "dragon":
+		m = DRAGON_M0 + DRAGON_SLOPE * q
+		if q >= PERFECT_Q:
+			m *= DRAGON_PERFECT
+	m *= factor * (GOLD_MULT if gold else 1.0)
 	var col: Color = c["color"]
 	if q < FAIL_Q:
 		col = col.darkened(0.45)
