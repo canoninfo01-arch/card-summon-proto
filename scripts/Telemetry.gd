@@ -123,6 +123,13 @@ func goods_bought(id: String, n: int = 1) -> void:
 	_wave["goods"] = d
 
 
+# 立て直しの支え（前の戦闘で崩れたとき）
+func comeback(coins: int, seconds: float) -> void:
+	if _wave.is_empty():
+		return
+	_wave["comeback"] = {"coins": coins, "time": seconds}
+
+
 # ボスが技を使った回数（技ごと）
 func boss_skill(id: String) -> void:
 	if _wave.is_empty():

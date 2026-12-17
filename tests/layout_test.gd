@@ -79,15 +79,20 @@ func _process(_d: float) -> bool:
 		for i in 5:
 			main.call("_shop_buy", i)
 		_check("お店（買ったあと）")
-		# お店の種類は運で決まるので、全部の種類を「利子つき（一番長い）」で調べる
+		# お店の種類は運で決まるので、全部の種類を「利子と立て直しつき（一番長い）」で調べる
 		var keep: String = String(main.get("shop_type"))
 		for kind in main.get_script().get_script_constant_map()["SHOPS"]:
 			main.set("shop_type", kind)
 			main.set("shop_interest", 2)
+			main.set("shop_income", 18)
+			main.set("shop_comeback", 12)
+			main.set("shop_comeback_time", 4.5)
 			main.call("_render_shop")
-			_check("お店（" + String(kind) + "・利子つき）")
+			_check("お店（" + String(kind) + "・利子と立て直しつき）")
 		main.set("shop_type", keep)
 		main.set("shop_interest", 0)
+		main.set("shop_comeback", 0)
+		main.set("shop_comeback_time", 0.0)
 		main.call("_render_shop")
 		main.call("_shop_start")
 	else:

@@ -96,6 +96,12 @@ const BOSS_SKILLS := [
 const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
 const INTEREST_MAX := 2
+# 立て直しの支え：前の戦闘で仲間が大きく減ったら（8体以上いて、3分の1以下になった）、
+# 減った数に応じてコインと描く時間を足す。減った仲間より多くは戻らないので、わざと崩れる得はない
+const COMEBACK_MIN_BEFORE := 8
+const COMEBACK_COIN_PER := 2.0  # 減った仲間 N体ごとに +1コイン
+const COMEBACK_TIME_PER := 0.35  # 減った仲間 1体ごとに +秒
+const COMEBACK_TIME_MAX := 8.0
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
 const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4}
 const FINE_MULT := 1.3  # 上物の強さ
@@ -131,6 +137,9 @@ var queue_i: int = 0  # 今描いているカードの番号
 var rerolls: int = 0
 var shop_interest: int = 0
 var shop_income: int = 0
+var shop_comeback: int = 0  # このお店で足した立て直しのコイン
+var shop_comeback_time: float = 0.0
+var battle_start_allies: int = 0  # 前の戦闘が始まったときの仲間の数
 var goods_bought: Dictionary = {}  # このお店で買った品物の数
 var train_role: String = ""  # このお店で鍛えられる仲間の種類
 var train: Dictionary = {}  # 鍛えた回数（仲間の種類ごと、ずっと続く）
@@ -388,6 +397,7 @@ func _new_game() -> void:
 	coins = 0
 	train = {}
 	shop_time_bonus = 0.0
+	battle_start_allies = 0
 	queue.clear()
 	shop_offer.clear()
 	card_times.clear()
@@ -562,6 +572,7 @@ func _deal() -> void:
 	history.clear()
 	goods_bought = {}
 	shop_time_bonus = 0.0
+	_comeback()
 	var roles: Array = CARDS.keys()
 	train_role = roles[rng.randi_range(0, roles.size() - 1)]
 	var total: int = 0
@@ -578,6 +589,8 @@ func _deal() -> void:
 	for o in shop_offer:
 		ids.append(o["id"])
 	telemetry.wave_dealt(wave, next_wave_type, ids)
+	if shop_comeback > 0 or shop_comeback_time > 0.0:
+		telemetry.comeback(shop_comeback, shop_comeback_time)
 	telemetry.shop_opened(shop_type, coins)
 	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
 	_set_cards_visible(false)  # 報酬の3択のボタンを消す（消し忘れると、お店の品物に重なって見えていた）
@@ -605,7 +618,11 @@ func _draw_seconds() -> float:
 func _render_shop() -> void:
 	var sh: Dictionary = SHOPS[shop_type]
 	msg_label.text = "%s\n%s" % [sh["name"], sh["desc"]] if String(sh["desc"]) != "" else String(sh["name"])
-	msg_label.text += "\n（収入 +%d" % shop_income + ("・利子 +%d）" % shop_interest if shop_interest > 0 else "）")
+	# 3行目：ふだんは収入と利子。前の戦闘で崩れたときは、立て直しのコインを見せる（枠の幅に入らないので収入の内訳は省く）
+	if shop_comeback > 0:
+		msg_label.text += "\n（立て直し +%dコイン）" % shop_comeback
+	else:
+		msg_label.text += "\n（収入 +%d" % shop_income + ("・利子 +%d）" % shop_interest if shop_interest > 0 else "）")
 	for i in sub_buttons.size():
 		var b: Button = sub_buttons[i]
 		if i >= shop_offer.size():
@@ -626,6 +643,8 @@ func _render_shop() -> void:
 		letters.append(String(CARDS[q["id"]]["letter"]) + ("+" if bool(q["fine"]) else ""))
 	var line1: String = "描く順：" + ("→".join(letters) if not letters.is_empty() else "まだ買っていない") + "（%d枚）" % queue.size()
 	var line2: String = "所持 %dコイン　描く時間 %.1f秒" % [coins, _draw_seconds()]
+	if shop_comeback_time > 0.0:
+		line2 += "（立て直し+%s）" % str(shop_comeback_time)
 	if card_times.size() >= 3:
 		var avg: float = 0.0
 		for t in card_times:
@@ -665,6 +684,19 @@ func _shop_buy(i: int) -> void:
 	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
 	history.append({"type": "card"})
 	_render_shop()
+
+
+# 前の戦闘で崩れたか見て、立て直しのコインと描く時間を足す
+func _comeback() -> void:
+	shop_comeback = 0
+	shop_comeback_time = 0.0
+	var lost: int = battle_start_allies - allies.size()
+	if wave < 2 or battle_start_allies < COMEBACK_MIN_BEFORE or allies.size() * 3 > battle_start_allies:
+		return
+	shop_comeback = int(round(lost / COMEBACK_COIN_PER))
+	shop_comeback_time = minf(COMEBACK_TIME_MAX, snappedf(lost * COMEBACK_TIME_PER, 0.5))
+	coins += shop_comeback
+	shop_time_bonus += shop_comeback_time
 
 
 func _income() -> int:
@@ -928,6 +960,7 @@ func _start_battle() -> void:
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
+	battle_start_allies = allies.size()
 	telemetry.battle_started(allies.size())
 
 
