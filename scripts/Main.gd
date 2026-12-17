@@ -21,6 +21,18 @@ const TOL := 22.0
 const MIN_COVERAGE := 0.6
 const FAIL_Q := 0.5
 const PERFECT_Q := 0.85
+# 最後の儀式：仲間が全滅したとき、または「あきらめる」を押したときに、1ゲーム1回だけ出る。
+# 星の魔法陣を1回だけ描き、正確さで当たりやすさが変わる。結果は 完全復活／復活／引き継ぎ／はずれ
+const RITUAL_TIME := 6.0
+const WIPE_MIN_ALLIES := 8  # 戦闘の始めにこの数以上いて全滅したら負け
+const RITUAL_SHAPE := "dragon"  # 竜と同じ星の形
+# 確率（%）。正確さ 50% 以下は LOW、100% は HIGH、その間はなめらかにつなぐ
+const RITUAL_LOW := {"full": 5, "revive": 20, "carry": 40, "miss": 35}
+const RITUAL_HIGH := {"full": 25, "revive": 35, "carry": 30, "miss": 10}
+const RITUAL_NAMES := {"full": "大当たり！ 完全復活", "revive": "当たり！ 復活", "carry": "小当たり：引き継ぎ", "miss": "はずれ…"}
+const RITUAL_REVIVE := {"full": 0.5, "revive": 0.25}  # 倒れた仲間のうち戻る割合
+const CARRY_COINS := 6  # 引き継ぎ：次のゲームの最初のコインに足す
+const CARRY_PATH := "user://carry.cfg"
 # 「完璧！」で描いたとき、この確率で金色の仲間が出る（強さ GOLD_MULT 倍）。上手く描くほど当たりを引ける
 const GOLD_CHANCE := 0.25
 const GOLD_MULT := 1.5
@@ -164,6 +176,14 @@ var telemetry := Telemetry.new()
 var last_record: Dictionary = {}
 # 自動プレイ（tools/sim.gd）のときは画面用の演出を省く
 var sim_mode: bool = false
+var fallen: Array = []  # このゲームで倒れた仲間（最後の儀式で戻すため）
+var ritual_used: bool = false
+var ritual_reason: String = ""  # "wipe"（全滅）/ "surrender"（あきらめた）
+var ritual_outcome: String = ""
+var ritual_return: String = ""  # 儀式が終わったら戻る画面（"battle"）
+var carry_next: int = 0  # 次のゲームに引き継ぐコイン
+var surrender_button: Button
+var battle_start_allies: int = 0  # 今の戦闘が始まったときの仲間の数
 var difficulty: String = "normal"
 var diff_buttons: Array[Button] = []
 var sim_meta: Dictionary = {}
@@ -268,6 +288,11 @@ func _build_ui() -> void:
 	copy_button.add_theme_font_size_override("font_size", 18)
 	copy_button.pressed.connect(_on_copy_pressed)
 	ui_root.add_child(copy_button)
+
+	# 戦闘中の「あきらめる」（前列の仲間 y 610 に重ならないよう、下端は 580 まで）
+	surrender_button = _make_button("あきらめる", Vector2(270, 538), Vector2(110, 42), _on_surrender_pressed)
+	surrender_button.add_theme_font_size_override("font_size", 13)
+	surrender_button.visible = false
 
 	# タイトル：難しさを選ぶ
 	var keys: Array = DIFFICULTIES.keys()
@@ -386,6 +411,13 @@ func _new_game() -> void:
 	discard.clear()
 	deck = DECK.duplicate()
 	coins = 0
+	fallen.clear()
+	ritual_used = false
+	ritual_reason = ""
+	ritual_outcome = ""
+	surrender_button.visible = false
+	var carried: int = _take_carry()
+	coins += carried
 	train = {}
 	shop_time_bonus = 0.0
 	queue.clear()
@@ -403,6 +435,8 @@ func _new_game() -> void:
 	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty}
 	meta.merge(sim_meta, true)
 	telemetry.start_game(meta)
+	if carried > 0:
+		telemetry.carry_in(carried)
 	_next_wave()
 
 
@@ -808,7 +842,7 @@ func _start_draw() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if phase != "draw":
+	if phase != "draw" and phase != "ritual":
 		return
 	if event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
@@ -839,6 +873,13 @@ func _add_trace_point(pos: Vector2) -> void:
 
 # 指を離したら1回分として採点する
 func _finish_lap(t: PackedVector2Array) -> void:
+	if phase == "ritual":
+		var rr: Dictionary = Shapes.score(t, guide_pts, TOL)
+		if float(rr["coverage"]) < MIN_COVERAGE:
+			_popup("描き切れていない…（%d%%）" % int(float(rr["coverage"]) * 100.0), Color(0.7, 0.7, 0.7))
+			return
+		_ritual_drawn(float(rr["quality"]))
+		return
 	if phase != "draw" or queue_i >= queue.size():
 		return
 	var r: Dictionary = Shapes.score(t, guide_pts, TOL)
@@ -922,12 +963,15 @@ func _end_draw() -> void:
 
 func _start_battle() -> void:
 	phase = "battle"
+	surrender_button.visible = true
+	surrender_button.text = "あきらめる" if ritual_used else "あきらめる\n（最後の儀式）"
 	msg_label.text = ""
 	count_label.text = ""
 	preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
+	battle_start_allies = allies.size()
 	telemetry.battle_started(allies.size())
 
 
@@ -980,6 +1024,7 @@ func _wave_cleared() -> void:
 		u["hp"] = minf(mx, hp + (mx - hp) * 0.5)
 	_arrange_homes()
 	telemetry.wave_finished(true, allies.size())
+	surrender_button.visible = false
 	phase = "cleared"
 	phase_wait = 1.4
 	msg_label.text = "ウェーブ %d 突破！" % wave
@@ -987,6 +1032,7 @@ func _wave_cleared() -> void:
 
 func _game_over(win: bool) -> void:
 	phase = "end"
+	surrender_button.visible = false
 	if not win:
 		telemetry.wave_finished(false, allies.size())
 	var alive_ids: Array = []
@@ -1000,7 +1046,14 @@ func _game_over(win: bool) -> void:
 	if win:
 		msg_label.text = "全ウェーブ突破！\n仲間 %d体が生き残った" % allies.size()
 	else:
-		msg_label.text = "陣地が落ちた…\nウェーブ %d で敗北" % wave
+		var head: String = "陣地が落ちた…"
+		if ritual_reason == "wipe":
+			head = "仲間が全滅した…"
+		elif ritual_reason == "surrender":
+			head = "あきらめた…"
+		msg_label.text = "%s\nウェーブ %d で敗北" % [head, wave]
+		if ritual_outcome == "carry":
+			msg_label.text += "\n次は +%dコインで始まる" % CARRY_COINS
 	retry_button.visible = true
 	copy_button.visible = not sim_mode
 
@@ -1010,6 +1063,113 @@ func _on_copy_pressed() -> void:
 	DisplayServer.clipboard_set(JSON.stringify(Telemetry.compact(last_record)))
 	copy_button.text = "コピーした"
 	get_tree().create_timer(1.5).timeout.connect(func() -> void: copy_button.text = "記録をコピー")
+
+
+# ---------------------------------------------------------------- 最後の儀式
+
+func _on_surrender_pressed() -> void:
+	if phase != "battle":
+		return
+	_lose_or_ritual("surrender")
+
+
+func _lose_or_ritual(reason: String) -> void:
+	ritual_reason = reason
+	surrender_button.visible = false
+	if ritual_used:
+		_game_over(false)
+		return
+	ritual_used = true
+	ritual_return = "battle"
+	phase = "ritual"
+	tracing = false
+	trace = PackedVector2Array()
+	_set_guide(RITUAL_SHAPE)
+	draw_time_left = RITUAL_TIME
+	msg_label.text = ("仲間が全滅した…" if reason == "wipe" else "あきらめる…？") + "\n最後の儀式"
+	preview_label.text = "星の魔法陣を1回だけなぞれ\nうまく描けるほど当たりやすい"
+	count_label.text = ""
+
+
+# 描いた正確さで当たりやすさを決めて、結果を引く
+func _ritual_drawn(q: float) -> void:
+	if phase != "ritual":
+		return
+	tracing = false
+	trace = PackedVector2Array()
+	timer_label.text = ""
+	var t: float = clampf((q - 0.5) / 0.5, 0.0, 1.0)
+	var total: float = 0.0
+	var w: Dictionary = {}
+	for k in RITUAL_LOW:
+		w[k] = lerpf(float(RITUAL_LOW[k]), float(RITUAL_HIGH[k]), t)
+		total += float(w[k])
+	var r: float = rng.randf() * total
+	ritual_outcome = "miss"
+	for k in w:
+		r -= float(w[k])
+		if r <= 0.0:
+			ritual_outcome = k
+			break
+	var revived: int = 0
+	if RITUAL_REVIVE.has(ritual_outcome):
+		revived = _revive(float(RITUAL_REVIVE[ritual_outcome]))
+	elif ritual_outcome == "carry":
+		_save_carry(CARRY_COINS)
+	telemetry.ritual(ritual_reason, q, ritual_outcome, revived)
+	var line: String = "正確さ %d%%\n%s" % [int(q * 100.0), RITUAL_NAMES[ritual_outcome]]
+	if revived > 0:
+		line += "\n仲間 %d体が戻ってきた！" % revived
+	msg_label.text = line
+	preview_label.text = ""
+	phase = "ritual_result"
+	phase_wait = 2.2
+
+
+# 倒れた仲間のうち ratio の割合を戻す（強い順ではなく、ばらばらに選ぶ）
+func _revive(ratio: float) -> int:
+	var n: int = int(round(fallen.size() * ratio))
+	fallen.shuffle()
+	for i in n:
+		var u: Dictionary = fallen.pop_back()
+		u["hp"] = float(u["max_hp"])
+		u["cd"] = 0.0
+		u["pos"] = Vector2(rng.randf_range(150.0, 240.0), BASE_Y - 20.0)
+		allies.append(u)
+	_arrange_homes()
+	return n
+
+
+func _ritual_finish() -> void:
+	if ritual_outcome in ["full", "revive"] and not allies.is_empty():
+		ritual_reason = ""
+		msg_label.text = ""
+		preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
+		phase = "battle"
+		surrender_button.visible = true
+		surrender_button.text = "あきらめる"
+		return
+	_game_over(false)
+
+
+# 引き継ぎ：次のゲームの最初のコイン。ボットの自動プレイでは使わない（ゲームどうしが混ざるため）
+func _save_carry(n: int) -> void:
+	if sim_mode:
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("carry", "coins", n)
+	cf.save(CARRY_PATH)
+
+
+func _take_carry() -> int:
+	if sim_mode:
+		return 0
+	var cf := ConfigFile.new()
+	if cf.load(CARRY_PATH) != OK:
+		return 0
+	var n: int = int(cf.get_value("carry", "coins", 0))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(CARRY_PATH))
+	return n
 
 
 # ---------------------------------------------------------------- ユニット
@@ -1135,6 +1295,18 @@ func _process(delta: float) -> void:
 				_start_battle()
 		"battle":
 			step_battle(delta)
+		"ritual":
+			draw_time_left -= delta
+			timer_label.text = "残り %.1f 秒" % maxf(draw_time_left, 0.0)
+			if draw_time_left <= 0.0:
+				if tracing:
+					_finish_lap(trace)
+				if phase == "ritual":
+					_ritual_drawn(0.0)
+		"ritual_result":
+			phase_wait -= delta
+			if phase_wait <= 0.0:
+				_ritual_finish()
 		"cleared":
 			phase_wait -= delta
 			if phase_wait <= 0.0:
@@ -1163,7 +1335,7 @@ func _publish_web_state(delta: float) -> void:
 		return
 	_web_timer = 0.2
 	var g: Array = []
-	if phase == "draw":
+	if phase == "draw" or phase == "ritual":
 		for p in guide_pts:
 			g.append([roundf(p.x), roundf(p.y)])
 	var st: Dictionary = {"phase": phase, "wave": wave, "allies": allies.size(), "summoned": pending.size(), "base_hp": base_hp, "guide": g}
@@ -1210,6 +1382,9 @@ func step_battle(delta: float) -> void:
 			base_hp -= int(e["base_dmg"])
 			e["hp"] = 0.0
 			effects.append({"type": "burst", "pos": p, "ttl": 0.4, "max": 0.4, "color": Color(1.0, 0.3, 0.2)})
+	for u in allies:
+		if float(u["hp"]) <= 0.0:
+			fallen.append(u)
 	allies = allies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
 	enemies = enemies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
 	if base_hp <= 0:
@@ -1218,6 +1393,11 @@ func step_battle(delta: float) -> void:
 		return
 	if spawn_queue.is_empty() and enemies.is_empty():
 		_wave_cleared()
+		return
+	# 全員やられたら、その場で負け（最後の儀式がまだなら、儀式へ）。
+	# ただし戦闘の始めの仲間が少ない（序盤など）ときは、今までどおり陣地HPで持ちこたえる
+	if allies.is_empty() and battle_start_allies >= WIPE_MIN_ALLIES:
+		_lose_or_ritual("wipe")
 
 
 # 戻り値はこの瞬間の様子："move"（動いた）/ "attack"（攻撃した）/ "wait"（射程内で次の攻撃待ち）/ "idle"（狙う相手がいない）
@@ -1435,14 +1615,16 @@ func _draw() -> void:
 			draw_string(font, Vector2(20, 128), "大鬼", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.6, 0.7))
 			draw_rect(Rect2(64, 116, 306, 12), Color(0, 0, 0, 0.7))
 			draw_rect(Rect2(64, 116, 306.0 * ratio_b, 12), Color(0.9, 0.2, 0.45))
-	if phase == "draw" or phase == "result":
+	if phase == "draw" or phase == "result" or phase == "ritual" or phase == "ritual_result":
 		draw_rect(Rect2(0, 0, W, H), Color(0, 0, 0, 0.6))
+		# 最後の儀式の魔法陣は紫で見せる
+		var gcol := Color(0.85, 0.6, 1.0, 0.95) if phase.begins_with("ritual") else Color(1.0, 0.9, 0.5, 0.9)
 		draw_polyline(guide_poly_px, Color(1, 1, 1, 0.12), TOL * 2.0)
-		draw_polyline(guide_poly_px, Color(1.0, 0.9, 0.5, 0.9), 3.0)
+		draw_polyline(guide_poly_px, gcol, 3.0)
 		if trace.size() >= 2:
 			draw_polyline(trace, Color(0.5, 1.0, 1.0), 5.0)
-		if phase == "draw":
-			var ratio: float = clampf(draw_time_left / draw_total, 0.0, 1.0)
+		if phase == "draw" or phase == "ritual":
+			var ratio: float = clampf(draw_time_left / (RITUAL_TIME if phase == "ritual" else draw_total), 0.0, 1.0)
 			draw_rect(Rect2(20, 190, 350, 8), Color(1, 1, 1, 0.15))
 			draw_rect(Rect2(20, 190, 350.0 * ratio, 8), Color(1.0, 0.8, 0.3))
 

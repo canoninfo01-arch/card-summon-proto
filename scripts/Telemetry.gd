@@ -123,6 +123,16 @@ func goods_bought(id: String, n: int = 1) -> void:
 	_wave["goods"] = d
 
 
+# 最後の儀式（全滅・あきらめたとき）
+func ritual(reason: String, q: float, outcome: String, revived: int) -> void:
+	data["ritual"] = {"wave": int(data["waves"].size()), "reason": reason, "q": snappedf(q, 0.01), "outcome": outcome, "revived": revived}
+
+
+# 前のゲームから引き継いだコイン
+func carry_in(coins: int) -> void:
+	data["carry_in"] = coins
+
+
 # ボスが技を使った回数（技ごと）
 func boss_skill(id: String) -> void:
 	if _wave.is_empty():

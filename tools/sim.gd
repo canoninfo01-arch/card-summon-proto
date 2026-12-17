@@ -157,6 +157,9 @@ func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int, g
 			for k in n_laps:
 				main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(diff["err"])))
 			main.call("_end_draw")
+		elif String(main.get("phase")) == "ritual":
+			# 最後の儀式：星を1回だけなぞる
+			main.call("_finish_lap", _human_trace(main.get("guide_pts"), main.get("DRAW_CENTER"), sk, float(SHAPE_DIFF["dragon"]["err"])))
 		elif String(main.get("phase")) == "reward":
 			main.call("debug_choose", _choose_reward(main.get("reward_offer"), rstrat))
 		elif String(main.get("phase")) == "reward_sub":

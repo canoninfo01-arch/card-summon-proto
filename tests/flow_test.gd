@@ -89,10 +89,20 @@ func _play_one_game(g: int) -> void:
 				_check("足す・抜くを選んだあと")
 			"deal":
 				main.call("_on_card_pressed", rng.randi_range(0, 2))
+			"ritual":
+				# 最後の儀式：お手本どおりに1回なぞる（ときどき時間切れまで待つ）
+				if rng.randf() < 0.7:
+					main.call("_finish_lap", main.get("guide_pts"))
+					_check("最後の儀式を描いたあと")
 		main.call("_process", 1.0 / 30.0)
 		frames += 1
 		if phase == "battle" and frames % 90 == 0:
 			_check("バトル中")
+			# ときどき「あきらめる」も押す（あきらめる→儀式→続き／終わり の流れを通す）
+			var sb: Button = main.get("surrender_button")
+			if sb != null and sb.visible and int(main.get("wave")) >= 3 and rng.randf() < 0.03:
+				main.call("_on_surrender_pressed")
+				_check("あきらめたあと")
 	push_error("ゲームが終わらない（%d フレーム）" % frames)
 
 
