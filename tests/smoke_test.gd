@@ -13,6 +13,8 @@ var started: bool = false
 
 func _initialize() -> void:
 	# 1. 採点：お手本どおりは高く、落書きは低く出るか
+	# 乱数の種を固定する（でたらめな線が毎回変わると、たまに点数が高く出て失敗していた）
+	seed(7)
 	var guide: PackedVector2Array = Shapes.sample(Shapes.polyline("square"), 0.07)
 	var perfect: Dictionary = Shapes.score(guide, guide, 0.19)
 	var wobbly := PackedVector2Array()

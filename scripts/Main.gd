@@ -204,13 +204,41 @@ var copy_button: Button
 var card_buttons: Array[Button] = []
 var sub_buttons: Array[Button] = []
 var reward_label: Label
+var sfx: Sfx
+var sound_button: Button
+const SETTINGS_PATH := "user://settings.cfg"
 
 
 func _ready() -> void:
 	rng.randomize()
+	sfx = Sfx.new()
+	add_child(sfx)
+	_load_settings()
 	_load_font()
 	_build_ui()
 	_show_title()
+
+
+# 効果音を鳴らす（ボットの自動プレイでは鳴らさない）
+func _sfx(id: String, pitch: float = 1.0) -> void:
+	if sim_mode or sfx == null:
+		return
+	sfx.play(id, pitch)
+
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS_PATH) == OK:
+		sfx.enabled = bool(cf.get_value("sound", "on", true))
+
+
+func _on_sound_pressed() -> void:
+	sfx.enabled = not sfx.enabled
+	sound_button.text = "音：オン" if sfx.enabled else "音：オフ"
+	var cf := ConfigFile.new()
+	cf.set_value("sound", "on", sfx.enabled)
+	cf.save(SETTINGS_PATH)
+	_sfx("tap")
 
 
 func _load_font() -> void:
@@ -248,6 +276,7 @@ func _build_ui() -> void:
 		b.size = Vector2(116, 200)
 		b.add_theme_font_size_override("font_size", 16)
 		b.pressed.connect(_on_card_pressed.bind(i))
+		b.pressed.connect(_sfx.bind("tap"))
 		ui_root.add_child(b)
 		card_buttons.append(b)
 
@@ -258,6 +287,7 @@ func _build_ui() -> void:
 		b.size = Vector2(70, 112)
 		b.add_theme_font_size_override("font_size", 15)
 		b.pressed.connect(_on_sub_pressed.bind(i))
+		b.pressed.connect(_sfx.bind("tap"))
 		b.visible = false
 		ui_root.add_child(b)
 		sub_buttons.append(b)
@@ -310,9 +340,14 @@ func _build_ui() -> void:
 		b.size = Vector2(260, 105)
 		b.add_theme_font_size_override("font_size", 20)
 		b.pressed.connect(_on_difficulty_pressed.bind(key))
+		b.pressed.connect(_sfx.bind("tap"))
 		b.visible = false
 		ui_root.add_child(b)
 		diff_buttons.append(b)
+
+	# 音のオン・オフ（タイトルだけに出す）
+	sound_button = _make_button("音：オン" if sfx.enabled else "音：オフ", Vector2(140, 662), Vector2(110, 40), _on_sound_pressed)
+	sound_button.visible = false
 
 
 func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Button:
@@ -322,6 +357,7 @@ func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Butt
 	b.size = sz
 	b.add_theme_font_size_override("font_size", 16)
 	b.pressed.connect(cb)
+	b.pressed.connect(_sfx.bind("tap"))
 	ui_root.add_child(b)
 	return b
 
@@ -394,10 +430,12 @@ func _show_title() -> void:
 	msg_label.text = "難しさを選んでね"
 	for b in diff_buttons:
 		b.visible = true
+	sound_button.visible = true
 
 
 func _on_difficulty_pressed(key: String) -> void:
 	difficulty = key
+	sound_button.visible = false
 	_new_game()
 
 
@@ -509,6 +547,7 @@ func _rarity_color(r: String) -> Color:
 func _pick_reward(i: int) -> void:
 	var id: String = reward_offer[i]
 	mods[id] = int(mods.get(id, 0)) + 1
+	_sfx("reward")
 	match id:
 		"spring":
 			for u in allies:
@@ -697,6 +736,7 @@ func _shop_buy(i: int) -> void:
 	if bool(o["sold"]) or int(o["price"]) > coins:
 		return
 	coins -= int(o["price"])
+	_sfx("coin")
 	o["stock"] = int(o["stock"]) - 1
 	o["sold"] = int(o["stock"]) <= 0
 	queue.append({"id": o["id"], "fine": o["fine"], "price": o["price"], "slot": i})
@@ -733,6 +773,7 @@ func _shop_buy_goods(id: String) -> void:
 		return
 	var price: int = _goods_price(id)
 	coins -= price
+	_sfx("coin")
 	goods_bought[id] = int(goods_bought.get(id, 0)) + 1
 	history.append({"type": "goods", "id": id, "price": price})
 	_apply_goods(id, 1)
@@ -897,6 +938,7 @@ func _finish_lap(t: PackedVector2Array) -> void:
 		var rr: Dictionary = Shapes.score(t, guide_pts, TOL)
 		if float(rr["coverage"]) < MIN_COVERAGE:
 			_popup("描き切れていない…（%d%%）" % int(float(rr["coverage"]) * 100.0), Color(0.7, 0.7, 0.7))
+			_sfx("miss")
 			return
 		_ritual_drawn(float(rr["quality"]))
 		return
@@ -907,6 +949,7 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	if cov < MIN_COVERAGE:
 		telemetry.lap_missed(cov)
 		_popup("描き切れていない…（%d%%）" % int(cov * 100.0), Color(0.7, 0.7, 0.7))
+		_sfx("miss")
 		return
 	var q: float = r["quality"]
 	lap_q.append(q)
@@ -932,6 +975,14 @@ func _finish_lap(t: PackedVector2Array) -> void:
 	var u: Dictionary = made[0]
 	var head: String = ""
 	var col := Color(0.85, 0.95, 1.0)
+	if gold:
+		_sfx("gold")
+	elif perfect:
+		_sfx("perfect")
+	elif q < FAIL_Q:
+		_sfx("miss")
+	else:
+		_sfx("lap", 0.8 + 0.4 * q)
 	if gold:
 		head = "金色の召喚！ "
 		col = Color(1.0, 0.8, 0.1)
@@ -983,6 +1034,7 @@ func _end_draw() -> void:
 
 func _start_battle() -> void:
 	phase = "battle"
+	_sfx("boss" if next_wave_type == "boss" else "battle")
 	surrender_button.visible = true
 	surrender_button.text = "あきらめる" if ritual_used else "あきらめる\n（最後の儀式）"
 	msg_label.text = ""
@@ -1038,6 +1090,7 @@ func _build_wave(kind: String, n: int) -> Array:
 
 
 func _wave_cleared() -> void:
+	_sfx("clear")
 	for u in allies:
 		var mx: float = u["max_hp"]
 		var hp: float = u["hp"]
@@ -1052,6 +1105,7 @@ func _wave_cleared() -> void:
 
 func _game_over(win: bool) -> void:
 	phase = "end"
+	_sfx("win" if win else "lose")
 	surrender_button.visible = false
 	if not win:
 		telemetry.wave_finished(false, allies.size())
@@ -1100,6 +1154,7 @@ func _lose_or_ritual(reason: String) -> void:
 		_game_over(false)
 		return
 	ritual_used = true
+	_sfx("ritual")
 	ritual_return = "battle"
 	phase = "ritual"
 	tracing = false
@@ -1137,6 +1192,13 @@ func _ritual_drawn(q: float) -> void:
 	elif ritual_outcome == "carry":
 		_save_carry(CARRY_COINS)
 	telemetry.ritual(ritual_reason, q, ritual_outcome, revived)
+	match ritual_outcome:
+		"full", "revive":
+			_sfx("jackpot")
+		"carry":
+			_sfx("coin")
+		_:
+			_sfx("miss")
 	var line: String = "正確さ %d%%\n%s" % [int(q * 100.0), RITUAL_NAMES[ritual_outcome]]
 	if revived > 0:
 		line += "\n仲間 %d体が戻ってきた！" % revived
@@ -1582,6 +1644,10 @@ func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 	f["hp"] = float(f["hp"]) - dmg
 	f["flash"] = 0.1
 	telemetry.damage(src, f, dealt, float(f["hp"]) <= 0.0, wave)
+	if float(f["hp"]) <= 0.0:
+		_sfx("enemy_die" if int(f["side"]) == 1 else "ally_die", rng.randf_range(0.9, 1.1))
+	elif int(f["side"]) == 1:
+		_sfx("hit", rng.randf_range(0.85, 1.15))
 	if float(f["hp"]) <= 0.0:
 		effects.append({"type": "burst", "pos": f["pos"], "ttl": 0.35, "max": 0.35, "color": f["color"]})
 
