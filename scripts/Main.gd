@@ -11,6 +11,7 @@ const Rewards = preload("res://scripts/Rewards.gd")
 const W := 390.0
 const H := 844.0
 const BASE_Y := 760.0
+const ENEMY_STOP_Y := 740.0  # 敵が下りてくる一番下（ここから先は仲間を追う）
 const MAX_WAVE := 8
 const BASE_HP_MAX := 20
 const DRAW_TIME := 7.0
@@ -24,7 +25,7 @@ const PERFECT_Q := 0.85
 # 最後の儀式：仲間が全滅したとき、または「あきらめる」を押したときに、1ゲーム1回だけ出る。
 # 星の魔法陣を1回だけ描き、正確さで当たりやすさが変わる。結果は 完全復活／復活／引き継ぎ／はずれ
 const RITUAL_TIME := 6.0
-const WIPE_MIN_ALLIES := 8  # 戦闘の始めにこの数以上いて全滅したら負け
+const PACT_OTHER_ATK := 0.9
 const RITUAL_SHAPE := "dragon"  # 竜と同じ星の形
 # 確率（%）。正確さ 50% 以下は LOW、100% は HIGH、その間はなめらかにつなぐ
 const RITUAL_LOW := {"full": 5, "revive": 20, "carry": 40, "miss": 35}
@@ -66,7 +67,7 @@ const ENEMIES := {
 	# 「弓兵ばかり」のように前に壁がない並びを崩すための敵（2026-12-14）
 	"charger": {"letter": "突", "color": Color(1.0, 0.7, 0.2), "hp": 80.0, "atk": 13.0, "range": 6.0, "speed": 95.0, "cd": 0.7, "splash": 0.0, "radius": 10.0, "base_dmg": 1, "dive": true, "armor": 0.7},
 	# ボス（8ウェーブ目）：大鬼。時間ごとに技を切り替える（子分を呼ぶ → 後衛へ突進 → 硬くなる → …）。
-	# どれか1種類の仲間だけだと、どこかの技で崩される（子分には範囲攻撃、突進には守護者、硬いときは剣士）。陣地まで来ると陣地HP -10
+	# どれか1種類の仲間だけだと、どこかの技で崩される（子分には範囲攻撃、突進には守護者、硬いときは剣士）
 	"boss": {"letter": "鬼", "color": Color(0.8, 0.15, 0.45), "hp": 1700.0, "atk": 30.0, "range": 8.0, "speed": 22.0, "cd": 1.2, "splash": 30.0, "radius": 28.0, "base_dmg": 10, "armor": 0.8},
 	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1},
 }
@@ -89,16 +90,15 @@ const INCOME := [8, 10, 12, 14, 15, 16, 17, 18]
 # お店のカード以外の品物（試作）。コインの使い道を増やし、「描ける分だけ全部買う」以外の選び方を作る
 #   sand   ：このウェーブだけ描く時間 +1秒（1つのお店で 2回まで、2回目は 1コイン高い）
 #   train  ：お店ごとに選ばれた1種類の仲間を、ずっと攻撃 +20%（1つのお店で 1回）
-#   repair ：陣地HP +3（1つのお店で 1回）
+#   heal   ：仲間全員のHPを全回復（1つのお店で 1回）。陣地HPをなくしたので、陣地の修理の代わり
 const GOODS := {
 	"sand": {"name": "時の砂", "price": 2, "max": 2},
 	"train": {"name": "鍛える", "price": 4, "max": 1},
-	"repair": {"name": "陣地の修理", "price": 2, "max": 1},
+	"heal": {"name": "癒やし", "price": 2, "max": 1},
 }
-const GOODS_ORDER := ["sand", "train", "repair"]
+const GOODS_ORDER := ["sand", "train", "heal"]
 const TRAIN_STEP := 0.2
 const SAND_STEP := 1.0
-const REPAIR_HP := 3
 # ボスの技：順番・長さ（秒）・説明。技と技のあいだは BOSS_REST 秒休む
 const BOSS_SKILLS := [
 	{"id": "summon", "time": 0.6, "text": "大鬼が子分を呼んだ！"},
@@ -144,6 +144,7 @@ var rerolls: int = 0
 var shop_interest: int = 0
 var shop_income: int = 0
 var goods_bought: Dictionary = {}  # このお店で買った品物の数
+var heal_snapshot: Array = []  # 癒やしを買う前の仲間のHP（[仲間, HP]）
 var train_role: String = ""  # このお店で鍛えられる仲間の種類
 var train: Dictionary = {}  # 鍛えた回数（仲間の種類ごと、ずっと続く）
 var shop_time_bonus: float = 0.0  # 時の砂で増えた、このウェーブの描く時間
@@ -367,7 +368,7 @@ func _update_top() -> void:
 	if phase == "title":
 		top_label.text = ""
 		return
-	top_label.text = "ウェーブ %d/%d　陣地HP %d/%d　仲間 %d体" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, base_hp, BASE_HP_MAX, allies.size()]
+	top_label.text = "ウェーブ %d/%d　仲間 %d体（全滅で負け）" % [clampi(wave, 1, MAX_WAVE), MAX_WAVE, allies.size()]
 
 
 # ---------------------------------------------------------------- 進行
@@ -448,6 +449,9 @@ func _next_wave() -> void:
 		return
 	if wave == MAX_WAVE:
 		next_wave_type = "boss"
+	elif wave == 1:
+		# 最初は仲間が2〜3体しかいない。全滅で負けなので、いちばんやさしい群れの波から始める
+		next_wave_type = "swarm"
 	else:
 		var keys: Array = ["swarm", "tank", "shooter", "charge", "mixed"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
@@ -505,11 +509,6 @@ func _pick_reward(i: int) -> void:
 		"spring":
 			for u in allies:
 				u["hp"] = u["max_hp"]
-			base_hp = mini(BASE_HP_MAX, base_hp + 2)
-		"wall":
-			base_hp = mini(BASE_HP_MAX, base_hp + 4)
-		"pact":
-			base_hp -= 6
 		"recruit", "select":
 			_open_sub(id)
 			return
@@ -680,8 +679,8 @@ func _render_shop() -> void:
 				label += " +1秒"
 			"train":
 				label = "%sを鍛える" % String(CARDS[train_role]["name"])
-			"repair":
-				label += " +%d" % REPAIR_HP
+			"heal":
+				label += " 全回復"
 		var left: int = int(GOODS[gid]["max"]) - int(goods_bought.get(gid, 0))
 		gb.text = label + "\n" + ("%dコイン" % _goods_price(gid) if left > 0 else "買った")
 		gb.disabled = not _goods_can_buy(gid)
@@ -709,10 +708,18 @@ func _goods_price(id: String) -> int:
 	return int(GOODS[id]["price"]) + int(goods_bought.get(id, 0))
 
 
+# 仲間全員の減ったHPの合計
+func _hurt_total() -> float:
+	var t: float = 0.0
+	for u in allies:
+		t += float(u["max_hp"]) - float(u["hp"])
+	return t
+
+
 func _goods_can_buy(id: String) -> bool:
 	if int(goods_bought.get(id, 0)) >= int(GOODS[id]["max"]):
 		return false
-	if id == "repair" and base_hp >= BASE_HP_MAX:
+	if id == "heal" and _hurt_total() <= 0.0 and int(goods_bought.get("heal", 0)) == 0:
 		return false
 	return coins >= _goods_price(id)
 
@@ -735,8 +742,17 @@ func _apply_goods(id: String, sign: int) -> void:
 			shop_time_bonus += SAND_STEP * float(sign)
 		"train":
 			train[train_role] = int(train.get(train_role, 0)) + sign
-		"repair":
-			base_hp = clampi(base_hp + REPAIR_HP * sign, 0, BASE_HP_MAX)
+		"heal":
+			# 1枚戻すで元に戻せるよう、回復する前のHPを覚えておく
+			if sign > 0:
+				heal_snapshot.clear()
+				for u in allies:
+					heal_snapshot.append([u, float(u["hp"])])
+					u["hp"] = u["max_hp"]
+			else:
+				for pair in heal_snapshot:
+					pair[0]["hp"] = pair[1]
+				heal_snapshot.clear()
 
 
 func _shop_undo() -> void:
@@ -1046,7 +1062,7 @@ func _game_over(win: bool) -> void:
 	if win:
 		msg_label.text = "全ウェーブ突破！\n仲間 %d体が生き残った" % allies.size()
 	else:
-		var head: String = "陣地が落ちた…"
+		var head: String = "仲間が全滅した…"
 		if ritual_reason == "wipe":
 			head = "仲間が全滅した…"
 		elif ritual_reason == "surrender":
@@ -1212,6 +1228,9 @@ func _role_mod(role: String) -> Dictionary:
 			if int(mods.get("pact", 0)) > 0:
 				r["atk"] = 2.0
 				r["hp"] = 2.0
+	# 竜の血の契約の代償：竜以外の攻撃 -10%（前は陣地HP -6）
+	if role != "dragon" and int(mods.get("pact", 0)) > 0:
+		r["atk"] = float(r.get("atk", 1.0)) * PACT_OTHER_ATK
 	return r
 
 
@@ -1375,28 +1394,17 @@ func step_battle(delta: float) -> void:
 	_clamp_x(enemies)
 	telemetry.check_bounds(allies, W, H, wave)
 	telemetry.check_bounds(enemies, W, H, wave)
-	for e in enemies:
-		var p: Vector2 = e["pos"]
-		if p.y >= BASE_Y and float(e["hp"]) > 0.0:
-			telemetry.leak(e, allies, wave)
-			base_hp -= int(e["base_dmg"])
-			e["hp"] = 0.0
-			effects.append({"type": "burst", "pos": p, "ttl": 0.4, "max": 0.4, "color": Color(1.0, 0.3, 0.2)})
+	# 陣地HPはない。下の線まで来た敵は止まって、仲間を追いかける（_pick_target）
 	for u in allies:
 		if float(u["hp"]) <= 0.0:
 			fallen.append(u)
 	allies = allies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
 	enemies = enemies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
-	if base_hp <= 0:
-		base_hp = 0
-		_game_over(false)
-		return
 	if spawn_queue.is_empty() and enemies.is_empty():
 		_wave_cleared()
 		return
-	# 全員やられたら、その場で負け（最後の儀式がまだなら、儀式へ）。
-	# ただし戦闘の始めの仲間が少ない（序盤など）ときは、今までどおり陣地HPで持ちこたえる
-	if allies.is_empty() and battle_start_allies >= WIPE_MIN_ALLIES:
+	# 全員やられたら、その場で負け（最後の儀式がまだなら、儀式へ）
+	if allies.is_empty():
 		_lose_or_ritual("wipe")
 
 
@@ -1410,7 +1418,7 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 	var speed: float = u["speed"]
 	var target: Dictionary = _pick_target(u, foes, is_ally)
 	if target.is_empty():
-		var dest: Vector2 = u["home"] if is_ally else Vector2(pos.x, BASE_Y + 30.0)
+		var dest: Vector2 = u["home"] if is_ally else Vector2(pos.x, ENEMY_STOP_Y)
 		u["pos"] = pos.move_toward(dest, speed * delta)
 		return "idle"
 	var tpos: Vector2 = target["pos"]
@@ -1438,6 +1446,9 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 		aggro = 160.0
 	if not is_ally and (bool(ENEMIES[u["role"]].get("dive", false)) or bool(u.get("diving", false))):
 		return _pick_dive_target(u, foes)
+	# 下の線まで来た敵は、どれだけ離れていても一番近い仲間を追う（陣地HPがないので、居座らせない）
+	if not is_ally and (u["pos"] as Vector2).y >= ENEMY_STOP_Y - 30.0:
+		aggro = INF
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for f in foes:

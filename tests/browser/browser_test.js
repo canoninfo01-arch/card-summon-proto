@@ -114,7 +114,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await shot('4_battle');
     if (await waitPhase(['reward', 'deal', 'shop', 'end'], 120000, 'バトル')) {
       st = await state();
-      console.log(`バトルのあと：ウェーブ ${st.wave}、画面 ${st.phase}、陣地HP ${st.base_hp}`);
+      console.log(`バトルのあと：ウェーブ ${st.wave}、画面 ${st.phase}、仲間 ${st.allies}体`);
       await shot('5_next_wave');
       // 報酬を選んで、2ウェーブ目のお店へ（前の画面のボタンが残っていないかをスクショで見られるように）
       if (st.phase === 'reward') {

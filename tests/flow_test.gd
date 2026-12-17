@@ -46,7 +46,7 @@ func _process(_d: float) -> bool:
 		_check("タイトル")
 		main.call("_on_difficulty_pressed", diffs[g % diffs.size()])
 		_play_one_game(g)
-		print("ゲーム %d：%s ウェーブ %d まで・陣地HP %d" % [g + 1, String(main.get("difficulty")), int(main.get("wave")), int(main.get("base_hp"))])
+		print("ゲーム %d：%s ウェーブ %d まで・仲間 %d体" % [g + 1, String(main.get("difficulty")), int(main.get("wave")), (main.get("allies") as Array).size()])
 		_check("終わりの画面")
 		main.call("_show_title")
 	print("通しプレイの見た目チェック：%d ゲーム・%d 回調べた" % [GAMES, checks])
@@ -121,9 +121,9 @@ func _shop() -> void:
 			continue
 		main.call("_on_sub_pressed", i)
 		_check("お店で買ったあと")
-	# 品物（時の砂・鍛える・陣地の修理）もときどき買う
+	# 品物（時の砂・鍛える・癒やし）もときどき買う
 	if main.has_method("_shop_buy_goods"):
-		for gid in ["sand", "train", "repair"]:
+		for gid in ["sand", "train", "heal"]:
 			if rng.randf() < 0.4:
 				main.call("_shop_buy_goods", gid)
 				_check("お店で品物を買ったあと")

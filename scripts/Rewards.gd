@@ -17,7 +17,7 @@ const CATEGORY_NAME := {"instant": "すぐ効く", "card": "カード強化", "r
 
 # max：何回まで取れるか
 const LIST := {
-	"spring": {"name": "癒やしの泉", "cat": "instant", "rarity": "common", "max": 99, "desc": "仲間全員を\n全回復する\n陣地HP +2"},
+	"spring": {"name": "癒やしの泉", "cat": "instant", "rarity": "common", "max": 99, "desc": "仲間全員を\n全回復する"},
 	"wall": {"name": "城壁の修理", "cat": "instant", "rarity": "common", "max": 99, "desc": "陣地HP +4"},
 	"drill": {"name": "剣士の鍛錬", "cat": "card", "rarity": "common", "max": 2, "desc": "剣士の\nHP +40%\n足の速さ +20%\n（重ねがけ可）"},
 	"book": {"name": "大魔導の書", "cat": "card", "rarity": "rare", "max": 1, "desc": "魔導士の\n攻撃 +30%\n範囲 +50%"},
@@ -28,7 +28,7 @@ const LIST := {
 	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+10%"},
 	"recruit": {"name": "仕入れ", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえに\n好きなカードを\n1枚増やす"},
 	"select": {"name": "品ぞろえ整理", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえから\n好きなカードを\n1枚減らす"},
-	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが2倍\nただし\n陣地HP -6"},
+	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが2倍\nただし竜以外の\n攻撃 -10%"},
 }
 
 # デッキの枚数の決まり（「竜ばかり」のような偏りを作りすぎないため）
@@ -64,9 +64,7 @@ static func _available(id: String, ctx: Dictionary) -> bool:
 		return false
 	match id:
 		"wall":
-			return int(ctx["base_hp"]) < int(ctx["base_hp_max"])
-		"pact":
-			return int(ctx["base_hp"]) > 8
+			return false  # 陣地HPをなくしたので出さない
 		"recruit":
 			return not addable(ctx["deck"]).is_empty()
 		"select":
@@ -80,9 +78,8 @@ static func _weighted(rng: RandomNumberGenerator, pool: Array, stage: String, ct
 	for id in pool:
 		var w: float = RARITY_WEIGHT[stage][LIST[id]["rarity"]]
 		if LIST[id]["cat"] == "instant":
-			# 陣地が減っている・仲間が傷ついているほど出やすい
-			var hp_lost: float = 1.0 - float(ctx["base_hp"]) / float(ctx["base_hp_max"])
-			w *= 0.4 + 2.5 * maxf(hp_lost, float(ctx["hurt"]))
+			# 仲間が傷ついているほど出やすい
+			w *= 0.4 + 2.5 * float(ctx["hurt"])
 		ws.append(w)
 		total += w
 	var r: float = rng.randf() * total

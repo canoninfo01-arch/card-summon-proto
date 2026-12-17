@@ -42,12 +42,12 @@ const PACE := {"上手い": 0.8, "普通": 1.0, "下手": 1.4}
 const SHAPE_TIME := {"guardian": 1.0, "striker": 1.0, "mage": 1.0, "archer": 1.0, "dragon": 1.4}
 # 何枚買うか：just（自分のペースぴったり）／ over（2枚ぶん買いすぎ）／ under（2枚ぶん控えめ）
 const BUY_POLICIES := ["just", "over", "under"]
-# 品物（時の砂・鍛える・陣地の修理）の買い方。--goods で選ぶ（省略時 smart）
+# 品物（時の砂・鍛える・癒やし）の買い方。--goods で選ぶ（省略時 smart）
 #   none ：品物は買わない（カードだけ）
 #   time ：先に時の砂を買える分買い、伸びた時間に合わせてカードを買う
 #   train：先に「鍛える」を買う
 #   save ：6ウェーブ目までは利子が最大（25コイン以上）になるよう貯め、7・8ウェーブ目にまとめて使う
-#   smart：カードを買ったあと、余ったコインで 修理（陣地HP 14以下）→ 鍛える → 時の砂＋カード
+#   smart：カードを買ったあと、余ったコインで 癒やし（仲間のHPが25%以上減っていたら）→ 鍛える → 時の砂＋カード
 const GOODS_POLICIES := ["none", "time", "train", "save", "smart"]
 
 const COUNTER := {
@@ -170,6 +170,16 @@ func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int, g
 
 
 # お店で買う。自分のペースで描き切れる枚数（の見込み）まで、選び方の好みの順に買う
+# 仲間全員の減ったHPの割合（0〜1）
+func _hurt_ratio() -> float:
+	var lost: float = 0.0
+	var mx: float = 0.0
+	for u in main.get("allies"):
+		lost += float(u["max_hp"]) - float(u["hp"])
+		mx += float(u["max_hp"])
+	return lost / mx if mx > 0.0 else 0.0
+
+
 func _goods(id: String) -> bool:
 	if not main.has_method("_shop_buy_goods") or not bool(main.call("_goods_can_buy", id)):
 		return false
@@ -181,8 +191,8 @@ func _shop(skill: String, strat: String, bpol: String, gpol: String = "smart") -
 	var pace: float = PACE[skill]
 	var w: int = int(main.get("wave"))
 	var keep: int = 0  # 残しておきたいコイン
-	if gpol != "none" and int(main.get("base_hp")) <= 8:
-		_goods("repair")
+	if gpol != "none" and _hurt_ratio() >= 0.4:
+		_goods("heal")
 	match gpol:
 		"time":
 			if int(main.get("coins")) >= 2 + 8:
@@ -200,8 +210,8 @@ func _shop(skill: String, strat: String, bpol: String, gpol: String = "smart") -
 				keep = mini(25, int(main.get("coins")) - 6)  # カード3枚ぶん（6コイン）は使う
 	_buy_cards(pace, strat, bpol, keep)
 	if gpol == "smart":
-		if int(main.get("base_hp")) <= 14:
-			_goods("repair")
+		if _hurt_ratio() >= 0.25:
+			_goods("heal")
 		_goods("train")
 		# 時の砂を買って、伸びた1秒でもう1枚描く
 		if int(main.get("coins")) >= 2 + 2 and _goods("sand"):
