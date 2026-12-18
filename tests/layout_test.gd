@@ -28,6 +28,15 @@ func _process(_d: float) -> bool:
 	main.set("unlocked", main.get("ALL_CARDS").duplicate())
 	main.call("_render_formation")
 	_check("編成画面（全部解放）")
+	# 5種類そろっているときに別のカードを押した（入れ替え方の案内が出る）
+	main.call("_on_formation_pressed", 5)
+	_check("編成画面（5種類のときに別のカードを押した）")
+	# 1種類外した（ボタンが「あと1種類選んでね」になる）
+	main.call("_on_formation_pressed", 0)
+	_check("編成画面（4種類）")
+	if not bool(main.get("formation_start").disabled):
+		checker._add("編成画面（4種類）：「この編成で始める」が押せてしまう", "form4")
+	main.call("_on_formation_pressed", 0)
 	main.set("unlocked", keep_unlocked)
 	main.call("_render_formation")
 	main.call("_on_formation_start")  # 編成画面：そのままの編成で始める

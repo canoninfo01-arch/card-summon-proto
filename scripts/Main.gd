@@ -523,7 +523,10 @@ func _render_formation() -> void:
 			b.disabled = true
 			b.text = "？？？\n%s" % String(UNLOCKS[id]["text"])
 			b.modulate = Color(1, 1, 1)
-	formation_start.disabled = formation.size() != FORMATION_SIZE
+	# 5種類そろっていないときは、押せない理由をボタンに書く（押しても反応しないので壊れて見えていた）
+	var left: int = FORMATION_SIZE - formation.size()
+	formation_start.disabled = left != 0
+	formation_start.text = "この編成で始める" if left == 0 else "あと%d種類選んでね" % left
 
 
 func _on_formation_pressed(i: int) -> void:
@@ -536,6 +539,12 @@ func _on_formation_pressed(i: int) -> void:
 		formation.erase(id)
 	elif formation.size() < FORMATION_SIZE:
 		formation.append(id)
+	else:
+		# 5種類そろっているときに別のカードを押したら、入れ替え方を教える
+		_render_formation()
+		msg_label.text = "5種類まで。先に外したい\nカードを押してね"
+		_sfx("miss")
+		return
 	_render_formation()
 
 
