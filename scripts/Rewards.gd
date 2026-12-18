@@ -28,7 +28,7 @@ const LIST := {
 	"formation": {"name": "守りの陣形", "cat": "combo", "rarity": "rare", "max": 1, "desc": "前衛は敵が\n近づくまで待つ\n後衛の攻撃\n+10%"},
 	"recruit": {"name": "仕入れ", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえに\n好きなカードを\n1枚増やす"},
 	"select": {"name": "品ぞろえ整理", "cat": "deck", "rarity": "common", "max": 99, "desc": "品ぞろえから\n好きなカードを\n1枚減らす"},
-	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが2倍\nただし竜以外の\n攻撃 -10%"},
+	"pact": {"name": "竜の血の契約", "cat": "pact", "rarity": "rare", "max": 1, "desc": "竜の攻撃と\nHPが1.5倍\nただし竜以外の\n攻撃 -10%"},
 }
 
 # デッキの枚数の決まり（「竜ばかり」のような偏りを作りすぎないため）
