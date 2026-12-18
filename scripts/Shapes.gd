@@ -34,6 +34,14 @@ static func polyline(id: String) -> PackedVector2Array:
 			for i in range(1, 21):
 				var a2: float = 3.0 * PI / 2.0 - PI * float(i) / 20.0
 				pts.append(Vector2(cos(a2) * 0.35, -sin(a2) * 0.95))
+		"mountain":
+			# 山が2つ（M の形）。左下から描きはじめて右下で終わる
+			pts = PackedVector2Array([Vector2(-0.95, 0.8), Vector2(-0.45, -0.75), Vector2(0.0, 0.15), Vector2(0.45, -0.75), Vector2(0.95, 0.8)])
+		"hourglass":
+			# 砂時計（上の辺 → 斜め → 下の辺 → 斜めで戻る）
+			pts = PackedVector2Array([Vector2(-0.75, -0.9), Vector2(0.75, -0.9), Vector2(-0.75, 0.9), Vector2(0.75, 0.9), Vector2(-0.75, -0.9)])
+		"diamond":
+			pts = PackedVector2Array([Vector2(0.0, -1.0), Vector2(0.7, 0.0), Vector2(0.0, 1.0), Vector2(-0.7, 0.0), Vector2(0.0, -1.0)])
 		"star":
 			for i in 6:
 				var a: float = -PI / 2.0 + TAU * float((i * 2) % 5) / 5.0

@@ -78,7 +78,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const f = await state();
     if (f && f.phase === 'formation') {
       await shot('2a_formation');
-      await tap(195, 584);
+      await tap(195, 628);
     }
   }
   await waitPhase(['deal', 'shop'], 10000, '編成のあと');

@@ -36,13 +36,16 @@ const SHAPE_DIFF := {
 	"spear": {"err": 1.0, "laps": 0},
 	"priest": {"err": 1.3, "laps": 0},
 	"assassin": {"err": 1.3, "laps": 0},
+	"golem": {"err": 1.1, "laps": 0},
+	"bomber": {"err": 1.1, "laps": 0},
+	"ice": {"err": 1.0, "laps": 0},
 }
 
 # カードの説明文どおりに「次の敵に合うもの」を選ぶ優先順
 # お店の試作：1枚描くのにかかる秒数（腕前ごと）と、図形ごとの倍率。
 # 本人の記録（2026-12-10）では簡単な図形 1枚 約 0.9秒、星は約 1.4秒
 const PACE := {"上手い": 0.8, "普通": 1.0, "下手": 1.4}
-const SHAPE_TIME := {"guardian": 1.0, "striker": 1.0, "mage": 1.0, "archer": 1.0, "dragon": 1.4, "spear": 1.0, "priest": 1.2, "assassin": 1.2}
+const SHAPE_TIME := {"guardian": 1.0, "striker": 1.0, "mage": 1.0, "archer": 1.0, "dragon": 1.4, "spear": 1.0, "priest": 1.2, "assassin": 1.2, "golem": 1.1, "bomber": 1.1, "ice": 1.0}
 # 何枚買うか：just（自分のペースぴったり）／ over（2枚ぶん買いすぎ）／ under（2枚ぶん控えめ）
 const BUY_POLICIES := ["just", "over", "under"]
 # 品物（時の砂・鍛える・癒やし）の買い方。--goods で選ぶ（省略時 smart）
