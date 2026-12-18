@@ -76,6 +76,7 @@ var main: Node
 var started: bool = false
 var difficulty: String = "normal"
 var formation: Array = ["guardian", "striker", "mage", "archer", "dragon"]
+var pact_always: bool = false
 var rng := RandomNumberGenerator.new()
 
 
@@ -89,6 +90,7 @@ func _process(_delta: float) -> bool:
 	var seed0: int = int(args.get("seed", "1"))
 	difficulty = String(args.get("difficulty", "normal"))
 	# --formation：使うカード5種類（カンマ区切り）。省略時は最初から使える5種類
+	pact_always = String(args.get("pact", "")) == "always"
 	if args.has("formation"):
 		formation = Array(String(args["formation"]).split(","))
 	if not out_path.is_absolute_path():
@@ -323,6 +325,9 @@ func _human_trace(guide: PackedVector2Array, center: Vector2, sk: Dictionary, er
 
 
 func _choose_reward(offer: Array, rstrat: String) -> int:
+	# --pact=always：竜の血の契約が出たら必ず取る（契約の強さを測るため）
+	if pact_always and offer.has("pact"):
+		return offer.find("pact")
 	if REWARD_PREF.has(rstrat):
 		for cat in REWARD_PREF[rstrat]:
 			for i in offer.size():

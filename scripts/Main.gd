@@ -26,6 +26,7 @@ const PERFECT_Q := 0.85
 # 星の魔法陣を1回だけ描き、正確さで当たりやすさが変わる。結果は 完全復活／復活／引き継ぎ／はずれ
 const RITUAL_TIME := 6.0
 const PACT_OTHER_ATK := 0.9
+const PACT_DRAGON_MULT := 1.5  # 竜の血の契約：竜の攻撃とHPの倍率
 const RITUAL_SHAPE := "dragon"  # 竜と同じ星の形
 # 確率（%）。正確さ 50% 以下は LOW、100% は HIGH、その間はなめらかにつなぐ
 const RITUAL_LOW := {"full": 5, "revive": 20, "carry": 40, "miss": 35}
@@ -1484,8 +1485,8 @@ func _role_mod(role: String) -> Dictionary:
 				r["splash"] = 1.5
 		"dragon":
 			if int(mods.get("pact", 0)) > 0:
-				r["atk"] = 2.0
-				r["hp"] = 2.0
+				r["atk"] = PACT_DRAGON_MULT
+				r["hp"] = PACT_DRAGON_MULT
 	# 竜の血の契約の代償：竜以外の攻撃 -10%（前は陣地HP -6）
 	if role != "dragon" and int(mods.get("pact", 0)) > 0:
 		r["atk"] = float(r.get("atk", 1.0)) * PACT_OTHER_ATK
