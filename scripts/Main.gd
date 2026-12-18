@@ -75,25 +75,50 @@ const CARDS := {
 飛び越えて
 射手を狙う", "diff": "ふつう",
 		"color": Color(0.55, 0.55, 0.7), "hp": 170.0, "atk": 34.0, "range": 6.0, "speed": 95.0, "cd": 0.8, "splash": 0.0, "taunt": false, "radius": 10.0, "row": "front"},
+	"golem": {"name": "石の巨人", "letter": "岩", "shape": "mountain", "shape_name": "山", "desc": "前衛・とても硬い
+殴った敵を
+押し返す", "diff": "ふつう",
+		"color": Color(0.7, 0.65, 0.55), "hp": 480.0, "atk": 24.0, "range": 6.0, "speed": 28.0, "cd": 1.6, "splash": 30.0, "taunt": false, "radius": 18.0, "row": "front"},
+	"bomber": {"name": "爆弾魔", "letter": "爆", "shape": "hourglass", "shape_name": "砂時計", "desc": "近接
+倒れると
+まわりを大爆発", "diff": "ふつう",
+		"color": Color(1.0, 0.45, 0.2), "hp": 110.0, "atk": 12.0, "range": 6.0, "speed": 80.0, "cd": 0.9, "splash": 0.0, "taunt": false, "radius": 11.0, "row": "front"},
+	"ice": {"name": "氷の魔女", "letter": "氷", "shape": "diamond", "shape_name": "ひし形", "desc": "遠距離・範囲
+当てた敵を
+遅くする", "diff": "易しい",
+		"color": Color(0.55, 0.9, 1.0), "hp": 65.0, "atk": 7.0, "range": 170.0, "speed": 40.0, "cd": 1.3, "splash": 45.0, "taunt": false, "radius": 10.0, "row": "back"},
 }
 # 最初から使えるカード（並べる順）と、解放されるカード。1回のゲームで使うのは FORMATION_SIZE 種類
 const START_CARDS := ["guardian", "striker", "mage", "archer", "dragon"]
-const ALL_CARDS := ["guardian", "striker", "mage", "archer", "dragon", "spear", "priest", "assassin"]
+const ALL_CARDS := ["guardian", "striker", "mage", "archer", "dragon", "spear", "priest", "assassin", "golem", "bomber", "ice"]
 const FORMATION_SIZE := 5
-# 編成に入れたカードが、最初の品ぞろえに何枚入るか（書いていないものは 2枚）
-const DECK_COUNT := {"guardian": 3, "dragon": 1}
+# 編成に入れたカードが、最初の品ぞろえに何枚入るか（書いていないものは 2枚）。
+# 編成は5種類なので、解放したカードが増えても1種類あたりの出やすさは薄まらない（品ぞろえは いつも 10枚前後）。
+# 決め方：ふつうのカード 2枚、壁（守護者）3枚、強くて高いカード（竜・石の巨人、4コイン）1枚
+const DECK_COUNT := {"guardian": 3, "dragon": 1, "golem": 1}
 # 解放の条件（実績型）。check はゲームの終わりに _check_unlocks で調べる
 const UNLOCKS := {
 	"spear": {"text": "どれかの\n難しさで\n1回クリア", "check": "clear"},
 	"priest": {"text": "仲間を\n30体残して\nクリア", "check": "survive30"},
 	"assassin": {"text": "1ゲームで\n完璧！を\n20回", "check": "perfect20"},
+	"golem": {"text": "むずかしいで\n5ウェーブ目\nまで行く", "check": "hard5"},
+	"bomber": {"text": "最後の儀式で\n当たり以上を\n出す", "check": "ritual_win"},
+	"ice": {"text": "1ゲームで\n竜を6体\n呼ぶ", "check": "dragon6"},
 }
 const UNLOCK_PATH := "user://unlocks.cfg"
 const SPEAR_VS_DIVE := 2.5
 # 長い戦闘の決着：この秒数を過ぎたら、敵の攻撃が RAGE_STEP 秒ごとに 2倍ずつ強くなる。
 # 僧侶だけが残ると、敵を倒せず、回復し合ってやられもしないので、戦闘が終わらなかった（2026-12-18 CI）
 const RAGE_AFTER := 60.0
-const RAGE_STEP := 15.0  # 槍兵が突撃兵（飛び込んでくる敵）に与えるダメージの倍率
+const RAGE_STEP := 15.0
+# 石の巨人：殴った敵を押し返す距離（ボスは 1/3）
+const GOLEM_KNOCK := 26.0
+# 爆弾魔：倒れたとき、半径 BOMB_RADIUS の敵に 攻撃 × BOMB_MULT のダメージ（鎧は効かない）
+const BOMB_RADIUS := 70.0
+const BOMB_MULT := 20.0
+# 氷の魔女：当てた敵を ICE_TIME 秒、足と攻撃の速さを ICE_SLOW 倍にする
+const ICE_TIME := 2.0
+const ICE_SLOW := 0.65
 
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
@@ -145,7 +170,7 @@ const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
 const INTEREST_MAX := 2
 const REROLL_COST := 2  # 入れ替えの値段。同じお店で入れ替えるたびに +1
-const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4, "spear": 2, "priest": 2, "assassin": 2}
+const CARD_PRICE := {"guardian": 2, "striker": 2, "mage": 2, "archer": 2, "dragon": 4, "spear": 2, "priest": 2, "assassin": 2, "golem": 4, "bomber": 2, "ice": 2}
 const FINE_MULT := 1.3  # 上物の強さ
 # お店そのものの当たり外れ（weight は出やすさ、n は棚の数、stock は1つの棚に何枚あるか）
 const SHOPS := {
@@ -240,6 +265,7 @@ var sub_buttons: Array[Button] = []
 var reward_label: Label
 var sfx: Sfx
 var unlocked: Array = []  # 解放済みのカード（最初から使えるものを含む）
+var dragons_made: int = 0  # このゲームで呼んだ竜の数（解放の条件）
 var formation: Array = []  # このゲームで使うカード（FORMATION_SIZE 種類）
 var formation_buttons: Array[Button] = []
 var formation_start: Button
@@ -392,15 +418,15 @@ func _build_ui() -> void:
 	# 編成画面：使えるカードの中から FORMATION_SIZE 種類を選ぶ（4列×2段）
 	for i in ALL_CARDS.size():
 		var fb := Button.new()
-		fb.position = Vector2(8.0 + float(i % 4) * 95.0, 290.0 + float(i / 4) * 128.0)
-		fb.size = Vector2(89, 120)
+		fb.position = Vector2(8.0 + float(i % 4) * 95.0, 290.0 + float(i / 4) * 102.0)
+		fb.size = Vector2(89, 98)
 		fb.add_theme_font_size_override("font_size", 14)
 		fb.pressed.connect(_on_formation_pressed.bind(i))
 		fb.pressed.connect(_sfx.bind("tap"))
 		fb.visible = false
 		ui_root.add_child(fb)
 		formation_buttons.append(fb)
-	formation_start = _make_button("この編成で始める", Vector2(85, 560), Vector2(220, 48), _on_formation_start)
+	formation_start = _make_button("この編成で始める", Vector2(85, 604), Vector2(220, 48), _on_formation_start)
 	formation_start.visible = false
 
 
@@ -606,6 +632,12 @@ func _check_unlocks(win: bool) -> Array:
 				ok = win and allies.size() >= 30
 			"perfect20":
 				ok = perfect_count >= 20
+			"hard5":
+				ok = difficulty == "hard" and (win or wave >= 5)
+			"ritual_win":
+				ok = ritual_outcome == "full" or ritual_outcome == "revive"
+			"dragon6":
+				ok = dragons_made >= 6
 		if ok:
 			unlocked.append(id)
 			got.append(id)
@@ -631,6 +663,7 @@ func _new_game() -> void:
 	deck = _formation_deck()
 	Rewards.formation = formation.duplicate()
 	perfect_count = 0
+	dragons_made = 0
 	coins = 0
 	fallen.clear()
 	ritual_used = false
@@ -1455,6 +1488,8 @@ func _take_carry() -> int:
 # factor：二刀の陣などで1体あたりの強さを下げるときの倍率
 func _make_ally(role: String, q: float, gold: bool = false, factor: float = 1.0) -> Dictionary:
 	var c: Dictionary = CARDS[role]
+	if role == "dragon":
+		dragons_made += 1
 	# 正確さ 0% → 0.35倍、100% → 1.3倍
 	var m: float = 0.35 + 0.95 * q
 	# 竜は星（一番描きにくい形）なので、きれいに描くほど大きく伸びる。完璧ならさらに強い
@@ -1670,6 +1705,8 @@ func step_battle(delta: float) -> void:
 	for u in allies:
 		if float(u["hp"]) <= 0.0:
 			fallen.append(u)
+			if String(u["role"]) == "bomber":
+				_explode(u)
 	allies = allies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
 	enemies = enemies.filter(func(u: Dictionary) -> bool: return float(u["hp"]) > 0.0)
 	if spawn_queue.is_empty() and enemies.is_empty():
@@ -1684,10 +1721,15 @@ func step_battle(delta: float) -> void:
 func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> String:
 	if float(u["hp"]) <= 0.0:
 		return "dead"
-	u["cd"] = float(u["cd"]) - delta
+	# 氷の魔女に当てられた敵は、しばらく足も攻撃も遅い
+	var slow: float = 1.0
+	if float(u.get("slow_t", 0.0)) > 0.0:
+		u["slow_t"] = float(u["slow_t"]) - delta
+		slow = ICE_SLOW
+	u["cd"] = float(u["cd"]) - delta * slow
 	u["flash"] = maxf(float(u["flash"]) - delta, 0.0)
 	var pos: Vector2 = u["pos"]
-	var speed: float = u["speed"]
+	var speed: float = float(u["speed"]) * slow
 	# 僧侶は攻撃しない。射程の中で一番傷ついた仲間を回復する
 	if is_ally and String(u["role"]) == "priest":
 		return _priest(u, delta)
@@ -1894,6 +1936,27 @@ func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 		_sfx("hit", rng.randf_range(0.85, 1.15))
 	if float(f["hp"]) <= 0.0:
 		effects.append({"type": "burst", "pos": f["pos"], "ttl": 0.35, "max": 0.35, "color": f["color"]})
+	elif int(f["side"]) == 1:
+		match String(src["role"]):
+			"ice":
+				f["slow_t"] = ICE_TIME
+			"golem":
+				var away: Vector2 = (f["pos"] as Vector2) - (src["pos"] as Vector2)
+				if away.length() < 0.01:
+					away = Vector2(0, -1)
+				var k: float = GOLEM_KNOCK / (3.0 if String(f["role"]) == "boss" else 1.0)
+				f["pos"] = (f["pos"] as Vector2) + away.normalized() * k
+
+
+# 爆弾魔が倒れたときの大爆発（半径 BOMB_RADIUS の敵すべて。近接扱いなので重装の鎧は効かない）
+func _explode(u: Dictionary) -> void:
+	var dmg: float = float(u["atk"]) * _dyn_atk(u) * BOMB_MULT
+	var p: Vector2 = u["pos"]
+	effects.append({"type": "ring", "pos": p, "r": BOMB_RADIUS, "ttl": 0.45, "max": 0.45, "color": Color(1.0, 0.55, 0.15)})
+	effects.append({"type": "burst", "pos": p, "ttl": 0.45, "max": 0.45, "color": Color(1.0, 0.8, 0.3)})
+	for e in enemies:
+		if (e["pos"] as Vector2).distance_to(p) <= BOMB_RADIUS:
+			_damage(u, e, dmg)
 
 
 func _separate(units: Array) -> void:
@@ -1981,6 +2044,8 @@ func _draw_unit(u: Dictionary) -> void:
 		draw_arc(p, r, 0.0, TAU, 24, ring, 1.5)
 	else:
 		draw_arc(p, r, 0.0, TAU, 24, Color(0.3, 0.0, 0.0), 2.0)
+		if float(u.get("slow_t", 0.0)) > 0.0:
+			draw_arc(p, r + 2.5, 0.0, TAU, 24, Color(0.55, 0.9, 1.0, 0.9), 2.0)
 		match String(u.get("skill", "")):
 			"harden":
 				draw_arc(p, r + 4.0, 0.0, TAU, 32, Color(0.75, 0.8, 0.9), 5.0)

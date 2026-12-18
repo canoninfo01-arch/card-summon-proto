@@ -18,7 +18,7 @@ import json
 import statistics
 import sys
 
-CARD_NAME = {"guardian": "守護者", "striker": "剣士", "mage": "魔導士", "archer": "弓兵", "dragon": "竜", "spear": "槍兵", "priest": "僧侶", "assassin": "影の刺客"}
+CARD_NAME = {"guardian": "守護者", "striker": "剣士", "mage": "魔導士", "archer": "弓兵", "dragon": "竜", "spear": "槍兵", "priest": "僧侶", "assassin": "影の刺客", "golem": "石の巨人", "bomber": "爆弾魔", "ice": "氷の魔女"}
 ENEMY_NAME = {"swarm": "鬼（群れ）", "tank": "重（重装）", "shooter": "射（射手）", "charger": "突（突撃）", "boss": "鬼（ボス・大鬼）"}
 WAVE_NAME = {"swarm": "群れ", "tank": "重装", "shooter": "射手", "charge": "突撃", "boss": "ボス", "mixed": "混成"}
 CARDS = list(CARD_NAME)

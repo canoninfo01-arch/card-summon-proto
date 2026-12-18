@@ -122,5 +122,31 @@ func _process(_delta: float) -> bool:
 	if String(main.get("phase")) == "battle":
 		push_error("僧侶だけの戦闘が終わらない")
 		ok = false
+	# 7. 解放カードの技：爆弾魔は倒れると周りの敵を削る・氷の魔女は敵を遅くする・石の巨人は敵を押し返す
+	main.call("_new_game")
+	main.set("phase", "battle")
+	var bomb: Dictionary = main.call("_make_ally", "bomber", 1.0)
+	bomb["pos"] = Vector2(195, 500)
+	bomb["hp"] = 0.0
+	var near: Dictionary = main.call("_make_enemy", "tank")
+	near["pos"] = Vector2(215, 500)
+	var hp0: float = near["hp"]
+	main.set("enemies", [near])
+	main.call("_explode", bomb)
+	print("bomb: tank hp %.0f -> %.0f" % [hp0, float(near["hp"])])
+	if float(near["hp"]) >= hp0:
+		push_error("爆弾魔の爆発が敵に当たらない")
+		ok = false
+	var ice: Dictionary = main.call("_make_ally", "ice", 1.0)
+	var golem: Dictionary = main.call("_make_ally", "golem", 1.0)
+	var e2: Dictionary = main.call("_make_enemy", "tank")
+	e2["pos"] = Vector2(195, 400)
+	golem["pos"] = Vector2(195, 430)
+	main.call("_damage", ice, e2, 1.0)
+	main.call("_damage", golem, e2, 1.0)
+	print("ice slow_t=%.1f  golem push y=%.0f" % [float(e2.get("slow_t", 0.0)), (e2["pos"] as Vector2).y])
+	if float(e2.get("slow_t", 0.0)) <= 0.0 or (e2["pos"] as Vector2).y >= 400.0:
+		push_error("氷の魔女の足止め・石の巨人の押し返しが効かない")
+		ok = false
 	quit(0 if ok else 1)
 	return false

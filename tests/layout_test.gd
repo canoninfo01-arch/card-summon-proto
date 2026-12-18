@@ -26,6 +26,7 @@ func _process(_d: float) -> bool:
 	# 全部解放した状態（ボタンの文字が一番長い）と、何も解放していない状態の両方を見る
 	var keep_unlocked: Array = (main.get("unlocked") as Array).duplicate()
 	main.set("unlocked", main.get("ALL_CARDS").duplicate())
+	main.set("formation", main.get("START_CARDS").duplicate())  # 前に遊んだ編成が残っていても同じ結果になるように
 	main.call("_render_formation")
 	_check("編成画面（全部解放）")
 	# 5種類そろっているときに別のカードを押した（入れ替え方の案内が出る）
