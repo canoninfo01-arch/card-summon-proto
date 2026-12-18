@@ -112,7 +112,14 @@ func _play_one_game(g: int) -> void:
 			if sb != null and sb.visible and int(main.get("wave")) >= 3 and rng.randf() < 0.03:
 				main.call("_on_surrender_pressed")
 				_check("あきらめたあと")
-	push_error("ゲームが終わらない（%d フレーム）" % frames)
+	var al: Array = main.get("allies")
+	var en: Array = main.get("enemies")
+	var info: Array = []
+	for e in en:
+		info.append("%s(%d,%d hp%d)" % [e["role"], int(e["pos"].x), int(e["pos"].y), int(e["hp"])])
+	for u in al:
+		info.append("味方%s(%d,%d)" % [u["role"], int(u["pos"].x), int(u["pos"].y)])
+	push_error("ゲームが終わらない（%d フレーム）画面=%s 仲間=%d 敵=%d 残り=%d %s" % [frames, String(main.get("phase")), al.size(), en.size(), (main.get("spawn_queue") as Array).size(), " ".join(info)])
 
 
 # お店：何枚か買う・ときどき入れ替える・ときどき1枚戻す → 描き始める → 1枚ずつ描く

@@ -88,7 +88,11 @@ const UNLOCKS := {
 	"assassin": {"text": "1ゲームで\n完璧！を\n20回", "check": "perfect20"},
 }
 const UNLOCK_PATH := "user://unlocks.cfg"
-const SPEAR_VS_DIVE := 2.5  # 槍兵が突撃兵（飛び込んでくる敵）に与えるダメージの倍率
+const SPEAR_VS_DIVE := 2.5
+# 長い戦闘の決着：この秒数を過ぎたら、敵の攻撃が RAGE_STEP 秒ごとに 2倍ずつ強くなる。
+# 僧侶だけが残ると、敵を倒せず、回復し合ってやられもしないので、戦闘が終わらなかった（2026-12-18 CI）
+const RAGE_AFTER := 60.0
+const RAGE_STEP := 15.0  # 槍兵が突撃兵（飛び込んでくる敵）に与えるダメージの倍率
 
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
@@ -216,6 +220,8 @@ var ritual_return: String = ""  # 儀式が終わったら戻る画面（"battle
 var carry_next: int = 0  # 次のゲームに引き継ぐコイン
 var surrender_button: Button
 var battle_start_allies: int = 0  # 今の戦闘が始まったときの仲間の数
+var battle_t: float = 0.0  # 今の戦闘が始まってからの秒数
+var rage_shown: bool = false
 var difficulty: String = "normal"
 var diff_buttons: Array[Button] = []
 var sim_meta: Dictionary = {}
@@ -481,6 +487,7 @@ func _show_title() -> void:
 	for b in formation_buttons:
 		b.visible = false
 	formation_start.visible = false
+	surrender_button.visible = false
 
 
 func _on_difficulty_pressed(key: String) -> void:
@@ -1214,6 +1221,8 @@ func _start_battle() -> void:
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
 	battle_start_allies = allies.size()
+	battle_t = 0.0
+	rage_shown = false
 	telemetry.battle_started(allies.size())
 
 
@@ -1611,6 +1620,10 @@ func _publish_web_state(delta: float) -> void:
 
 
 func step_battle(delta: float) -> void:
+	battle_t += delta
+	if battle_t > RAGE_AFTER and not rage_shown:
+		rage_shown = true
+		msg_label.text = "敵が怒り出した！"
 	spawn_timer -= delta
 	if spawn_timer <= 0.0 and not spawn_queue.is_empty():
 		var kind: String = spawn_queue.pop_front()
@@ -1836,6 +1849,8 @@ func _pick_dive_target(u: Dictionary, foes: Array) -> Dictionary:
 
 func _attack(u: Dictionary, target: Dictionary, foes: Array) -> void:
 	var dmg: float = float(u["atk"]) * _dyn_atk(u)
+	if int(u["side"]) == 1 and battle_t > RAGE_AFTER:
+		dmg *= pow(2.0, (battle_t - RAGE_AFTER) / RAGE_STEP)
 	# 槍兵は、飛び込んでくる敵（突撃兵、突進中のボス）に強い
 	if String(u["role"]) == "spear" and int(target["side"]) == 1 and (bool(ENEMIES[target["role"]].get("dive", false)) or bool(target.get("diving", false))):
 		dmg *= SPEAR_VS_DIVE

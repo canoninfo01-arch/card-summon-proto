@@ -99,5 +99,28 @@ func _process(_delta: float) -> bool:
 	if games < 3:
 		push_error("ゲームが最後まで進まなかった")
 		ok = false
+	# 6. 攻撃しない仲間（僧侶）だけでも、戦闘が必ず終わるか（2026-12-18 CI で、回復し合って終わらなかった）
+	main.call("_new_game")
+	main.set("phase", "battle")
+	var al: Array = []
+	for k in 3:
+		al.append(main.call("_make_ally", "priest", 1.0))
+	main.set("allies", al)
+	main.call("_arrange_homes")
+	main.set("next_wave_type", "swarm")
+	main.call("_start_battle")
+	# 敵は攻撃のとても弱い1体だけ。僧侶の回復が上回るので、怒りがなければ絶対に終わらない
+	var e: Dictionary = main.call("_make_enemy", "swarm")
+	e["atk"] = 1.0
+	main.set("spawn_queue", [])
+	main.set("enemies", [e])
+	var t: float = 0.0
+	while String(main.get("phase")) == "battle" and t < 300.0:
+		main.call("step_battle", 1.0 / 30.0)
+		t += 1.0 / 30.0
+	print("priests only: phase=%s after %.0f s" % [String(main.get("phase")), t])
+	if String(main.get("phase")) == "battle":
+		push_error("僧侶だけの戦闘が終わらない")
+		ok = false
 	quit(0 if ok else 1)
 	return false
