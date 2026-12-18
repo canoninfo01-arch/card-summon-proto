@@ -106,6 +106,9 @@ const UNLOCKS := {
 	"ice": {"text": "1ゲームで\n竜を6体\n呼ぶ", "check": "dragon6"},
 }
 const UNLOCK_PATH := "user://unlocks.cfg"
+# 解放した仲間の強さ（HP・攻撃・回復）の倍率
+# ボット「普通」・ふつう・60ゲーム：1.0 だと解放カード入りの編成は平均 71%（基本 76%）、1.2 で平均 77%、多めに出しても混ぜるより弱い（2026-12-18）
+const UNLOCK_MULT := 1.2
 const SPEAR_VS_DIVE := 2.5
 # 長い戦闘の決着：この秒数を過ぎたら、敵の攻撃が RAGE_STEP 秒ごとに 2倍ずつ強くなる。
 # 僧侶だけが残ると、敵を倒せず、回復し合ってやられもしないので、戦闘が終わらなかった（2026-12-18 CI）
@@ -529,7 +532,7 @@ func _on_difficulty_pressed(key: String) -> void:
 
 func _show_formation() -> void:
 	phase = "formation"
-	preview_label.text = "お店に並ぶのは、選んだ%d種類だけ" % FORMATION_SIZE
+	preview_label.text = "お店に並ぶのは、選んだ%d種類だけ\n解放した仲間は %.1f倍強い" % [FORMATION_SIZE, UNLOCK_MULT]
 	_render_formation()
 	formation_start.visible = true
 
@@ -1497,6 +1500,9 @@ func _make_ally(role: String, q: float, gold: bool = false, factor: float = 1.0)
 		m = DRAGON_M0 + DRAGON_SLOPE * q
 		if q >= PERFECT_Q:
 			m *= DRAGON_PERFECT
+	# 解放した仲間は少し強い（解放して強くなっていく楽しさ）
+	if not START_CARDS.has(role):
+		m *= UNLOCK_MULT
 	m *= factor * (GOLD_MULT if gold else 1.0)
 	var col: Color = c["color"]
 	if q < FAIL_Q:
