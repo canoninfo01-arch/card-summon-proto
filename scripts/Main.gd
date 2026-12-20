@@ -116,6 +116,10 @@ const RAGE_AFTER := 60.0
 const RAGE_STEP := 15.0
 # 石の巨人：殴った敵を押し返す距離（ボスは 1/3）
 const GOLEM_KNOCK := 26.0
+# 影の刺客：攻撃してから この秒数がたつと、また敵から見えなくなる（狙われない。範囲攻撃には当たる）。
+# 前は射手の群れに一人で走り込み、射手全員から真っ先に撃たれて 9割が倒れていた（2026-12-20）
+# ボット「普通」・ふつう・60ゲーム（剣士の代わりではなく弓兵の代わり）：勝率 71% → 81%、1体のダメージ 567 → 706
+const ASSASSIN_SEEN := 1.0
 # 爆弾魔：倒れたとき、半径 BOMB_RADIUS の敵に 攻撃 × BOMB_MULT のダメージ（鎧は効かない）
 const BOMB_RADIUS := 70.0
 const BOMB_MULT := 20.0
@@ -1751,6 +1755,8 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 		return "move"
 	elif float(u["cd"]) <= 0.0:
 		u["cd"] = u["cd_max"]
+		if String(u["role"]) == "assassin":
+			u["seen_until"] = battle_t + ASSASSIN_SEEN
 		_attack(u, target, foes)
 		return "attack"
 	return "wait"
@@ -1813,6 +1819,8 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	for f in foes:
 		if float(f["hp"]) <= 0.0:
 			continue
+		if not is_ally and _hidden(f):
+			continue
 		var fp: Vector2 = f["pos"]
 		var d: float = pos.distance_to(fp)
 		# 仲間は「持ち場から縦に aggro 以内まで来た敵」なら、横にどれだけ離れていても、自分が今どこにいても向かう。
@@ -1828,6 +1836,11 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 			best_d = d
 			best = f
 	return best
+
+
+# 影の刺客は、攻撃した直後の少しの間しか敵に見えない
+func _hidden(f: Dictionary) -> bool:
+	return String(f["role"]) == "assassin" and int(f["side"]) == 0 and battle_t >= float(f.get("seen_until", -1.0))
 
 
 # ボスの技を進める。新しく出した子分を返す
@@ -1886,7 +1899,7 @@ func _pick_dive_target(u: Dictionary, foes: Array) -> Dictionary:
 	var any: Dictionary = {}
 	var any_d: float = maxf(140.0, float(u["range"]) + 40.0)
 	for f in foes:
-		if float(f["hp"]) <= 0.0:
+		if float(f["hp"]) <= 0.0 or _hidden(f):
 			continue
 		var d: float = pos.distance_to(f["pos"])
 		if bool(f["taunt"]) and d < wall_d:
@@ -2035,6 +2048,8 @@ func _draw_unit(u: Dictionary) -> void:
 	var col: Color = u["color"]
 	if float(u["flash"]) > 0.0:
 		col = Color.WHITE
+	if phase == "battle" and _hidden(u):
+		col.a = 0.45  # 敵から見えていない影の刺客は、うすく描く
 	var is_ally: bool = int(u["side"]) == 0
 	draw_circle(p, r, col)
 	if is_ally:

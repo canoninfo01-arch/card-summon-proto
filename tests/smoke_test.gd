@@ -148,5 +148,27 @@ func _process(_delta: float) -> bool:
 	if float(e2.get("slow_t", 0.0)) <= 0.0 or (e2["pos"] as Vector2).y >= 400.0:
 		push_error("氷の魔女の足止め・石の巨人の押し返しが効かない")
 		ok = false
+	# 8. 影の刺客だけ（敵から見えない）でも、戦闘が必ず終わるか
+	main.call("_new_game")
+	main.set("phase", "battle")
+	var al2: Array = []
+	for k in 2:
+		al2.append(main.call("_make_ally", "assassin", 0.2))
+	main.set("allies", al2)
+	main.call("_arrange_homes")
+	main.call("_start_battle")
+	var e3: Dictionary = main.call("_make_enemy", "tank")
+	e3["hp"] = 5000.0
+	e3["max_hp"] = 5000.0
+	main.set("spawn_queue", [])
+	main.set("enemies", [e3])
+	var t3: float = 0.0
+	while String(main.get("phase")) == "battle" and t3 < 400.0:
+		main.call("step_battle", 1.0 / 30.0)
+		t3 += 1.0 / 30.0
+	print("assassins only: phase=%s after %.0f s" % [String(main.get("phase")), t3])
+	if String(main.get("phase")) == "battle":
+		push_error("影の刺客だけの戦闘が終わらない")
+		ok = false
 	quit(0 if ok else 1)
 	return false
