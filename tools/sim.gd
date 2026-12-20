@@ -63,6 +63,7 @@ const COUNTER := {
 	"charge": ["guardian", "striker", "dragon", "mage", "archer"],
 	"boss": ["guardian", "striker", "mage", "dragon", "archer"],
 	"mixed": ["dragon", "mage", "guardian", "archer", "striker"],
+	"fort": ["archer", "dragon", "striker", "mage", "guardian"],
 }
 
 const REWARD_STRATS := ["random", "power", "combo", "safe"]
@@ -80,6 +81,7 @@ var started: bool = false
 var difficulty: String = "normal"
 var formation: Array = ["guardian", "striker", "mage", "archer", "dragon"]
 var pact_always: bool = false
+var stage: int = 1
 var rng := RandomNumberGenerator.new()
 
 
@@ -94,6 +96,8 @@ func _process(_delta: float) -> bool:
 	difficulty = String(args.get("difficulty", "normal"))
 	# --formation：使うカード5種類（カンマ区切り）。省略時は最初から使える5種類
 	pact_always = String(args.get("pact", "")) == "always"
+	if args.has("stage"):
+		stage = int(args["stage"])
 	if args.has("formation"):
 		formation = Array(String(args["formation"]).split(","))
 	if not out_path.is_absolute_path():
@@ -148,6 +152,7 @@ func _play(skill: String, strat: String, rstrat: String, bpol: String, s: int, g
 	main.set("difficulty", difficulty)
 	main.set("sim_meta", {"bot_skill": skill, "bot_strategy": strat, "bot_reward": rstrat, "bot_buy": bpol, "bot_goods": gpol, "seed": s})
 	main.set("formation", formation.duplicate())
+	main.set("stage", stage)
 	main.call("_new_game")
 	var sk: Dictionary = SKILLS[skill]
 	var steps: int = 0

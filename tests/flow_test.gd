@@ -51,6 +51,9 @@ func _process(_d: float) -> bool:
 			main.set("unlocked", all.duplicate())
 			all.shuffle()
 			main.set("formation", all.slice(0, 5))
+			# ステージ2（射手の砦・弓の将軍）も通す
+			main.set("unlocked_stages", [1, 2])
+			main.call("_on_stage_pressed", 2 if g % 4 == 1 else 1)
 			main.call("_render_formation")
 			_check("編成画面（新しいカード入り）")
 		main.call("_on_formation_start")

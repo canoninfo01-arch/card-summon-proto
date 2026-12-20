@@ -170,5 +170,33 @@ func _process(_delta: float) -> bool:
 	if String(main.get("phase")) == "battle":
 		push_error("影の刺客だけの戦闘が終わらない")
 		ok = false
+	# 9. ステージ2のボス（弓の将軍）が出て、技（弓兵隊・矢の雨・盾の壁）を使うか
+	main.call("_new_game")
+	main.set("stage", 2)
+	main.set("wave", 8)
+	main.set("phase", "battle")
+	var al3: Array = []
+	for k in 12:
+		al3.append(main.call("_make_ally", ["guardian", "striker", "archer", "mage"][k % 4], 1.0))
+	main.set("allies", al3)
+	main.call("_arrange_homes")
+	main.set("next_wave_type", "boss")
+	main.call("_start_battle")
+	var seen_general: bool = false
+	var skills: Dictionary = {}
+	var t4: float = 0.0
+	while String(main.get("phase")) == "battle" and t4 < 40.0:
+		main.call("step_battle", 1.0 / 30.0)
+		t4 += 1.0 / 30.0
+		for en in main.get("enemies"):
+			if String(en["role"]) == "general":
+				seen_general = true
+				if String(en.get("skill", "")) != "":
+					skills[String(en["skill"])] = true
+	print("stage2 boss: general=%s skills=%s" % [seen_general, skills.keys()])
+	if not seen_general or skills.size() < 3:
+		push_error("ステージ2のボスが出ない・技を使わない")
+		ok = false
+	main.set("stage", 1)
 	quit(0 if ok else 1)
 	return false

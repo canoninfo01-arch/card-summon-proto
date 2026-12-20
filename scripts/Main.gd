@@ -116,7 +116,7 @@ const RAGE_AFTER := 60.0
 const RAGE_STEP := 15.0
 # 石の巨人：殴った敵を押し返す距離（ボスは 1/3）
 const GOLEM_KNOCK := 26.0
-# 影の刺客：攻撃してから この秒数がたつと、また敵から見えなくなる（狙われない。範囲攻撃には当たる）。
+# 影の刺客：攻撃してから この秒数がたつと、また遠くから撃つ敵から見えなくなる（狙われない。範囲攻撃には当たる）。
 # 前は射手の群れに一人で走り込み、射手全員から真っ先に撃たれて 9割が倒れていた（2026-12-20）
 # ボット「普通」・ふつう・60ゲーム（剣士の代わりではなく弓兵の代わり）：勝率 71% → 81%、1体のダメージ 567 → 706
 const ASSASSIN_SEEN := 1.0
@@ -137,7 +137,20 @@ const ENEMIES := {
 	# ボス（8ウェーブ目）：大鬼。時間ごとに技を切り替える（子分を呼ぶ → 後衛へ突進 → 硬くなる → …）。
 	# どれか1種類の仲間だけだと、どこかの技で崩される（子分には範囲攻撃、突進には守護者、硬いときは剣士）
 	"boss": {"letter": "鬼", "color": Color(0.8, 0.15, 0.45), "hp": 1700.0, "atk": 30.0, "range": 8.0, "speed": 22.0, "cd": 1.2, "splash": 30.0, "radius": 28.0, "base_dmg": 10, "armor": 0.8},
-	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1},
+	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1, "ranged": true},
+	# ステージ2の敵：弩兵。射手より遠くから、重い矢をゆっくり撃つ。打たれ弱い
+	"ballista": {"letter": "弩", "color": Color(0.85, 0.6, 1.0), "hp": 60.0, "atk": 14.0, "range": 170.0, "speed": 32.0, "cd": 2.4, "splash": 0.0, "radius": 11.0, "base_dmg": 1, "ranged": true},
+	# ステージ2のボス：弓の将軍。後ろに陣取って撃つ。技は 弓兵隊を呼ぶ → 矢の雨（後衛を狙って速く撃つ）→ 盾の壁（重装を2体呼ぶ）
+	"general": {"letter": "将", "color": Color(0.55, 0.25, 0.85), "hp": 650.0, "atk": 12.0, "range": 140.0, "speed": 20.0, "cd": 1.6, "splash": 30.0, "radius": 26.0, "base_dmg": 10, "armor": 1.0, "ranged": true},
+}
+# ボスの名前（画面上の HP バーに出す）
+const BOSS_NAMES := {"boss": "大鬼", "general": "弓の将軍"}
+
+# ステージ。ステージ1をどれかの難しさでクリアすると、ステージ2が選べる。
+# waves は 2〜7ウェーブ目に出る敵の種類（同じものを複数書くと出やすい）、boss は8ウェーブ目のボス
+const STAGES := {
+	1: {"name": "鬼の野原", "waves": ["swarm", "tank", "shooter", "charge", "mixed"], "boss": "boss"},
+	2: {"name": "射手の砦", "waves": ["shooter", "fort", "fort", "charge", "tank", "mixed"], "boss": "general"},
 }
 
 const WAVE_TYPES := {
@@ -147,7 +160,9 @@ const WAVE_TYPES := {
 	"charge": "突撃の波（速い敵が後衛を狙う）",
 	"boss": "ボス：大鬼（子分・突進・硬くなる）",
 	"mixed": "混成の波（全部来る）",
+	"fort": "砦の守り（射手と弩兵が遠くから撃つ）",
 }
+const BOSS_TEXT := {"boss": "ボス：大鬼（子分・突進・硬くなる）", "general": "ボス：弓の将軍（弓兵隊・矢の雨・盾の壁）"}
 
 const DECK := ["guardian", "guardian", "guardian", "striker", "striker", "mage", "mage", "archer", "archer", "dragon"]
 # ---- お店（試作・第1段階）：ウェーブの前にお店でカードを買い、描く時間の中で買った順に1枚ずつ描く。
@@ -173,6 +188,13 @@ const BOSS_SKILLS := [
 	{"id": "charge", "time": 3.0, "text": "大鬼が後衛へ突進！"},
 	{"id": "harden", "time": 4.0, "text": "大鬼が硬くなった！（矢・魔法が効きにくい）"},
 ]
+const GENERAL_SKILLS := [
+	{"id": "archers", "time": 0.6, "text": "将軍が弓兵隊を呼んだ！"},
+	{"id": "volley", "time": 3.0, "text": "矢の雨！（後衛が狙われる）"},
+	{"id": "wall", "time": 0.6, "text": "将軍が盾の壁を呼んだ！"},
+]
+const GENERAL_ARCHERS := 2
+const GENERAL_WALL := 2
 const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
 const INTEREST_MAX := 2
@@ -225,6 +247,9 @@ var reroll_button: Button
 var undo_button: Button
 var start_button: Button
 var next_wave_type: String = ""
+var stage: int = 1
+var unlocked_stages: Array = [1]
+var stage_buttons: Array = []
 var chosen: String = ""
 var draw_time_left: float = 0.0
 var draw_total: float = DRAW_TIME
@@ -435,6 +460,12 @@ func _build_ui() -> void:
 		formation_buttons.append(fb)
 	formation_start = _make_button("この編成で始める", Vector2(85, 604), Vector2(220, 48), _on_formation_start)
 	formation_start.visible = false
+	# ステージを選ぶ（編成画面の下）
+	for st in STAGES:
+		var sb := _make_button("", Vector2(8.0 + float(st - 1) * 190.0, 664), Vector2(184, 64), _on_stage_pressed.bind(int(st)))
+		sb.add_theme_font_size_override("font_size", 14)
+		sb.visible = false
+		stage_buttons.append(sb)
 
 
 func _make_button(text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Button:
@@ -520,6 +551,8 @@ func _show_title() -> void:
 	sound_button.visible = true
 	for b in formation_buttons:
 		b.visible = false
+	for b in stage_buttons:
+		b.visible = false
 	formation_start.visible = false
 	surrender_button.visible = false
 
@@ -559,6 +592,18 @@ func _render_formation() -> void:
 	# 5種類そろっていないときは、押せない理由をボタンに書く（押しても反応しないので壊れて見えていた）
 	var left: int = FORMATION_SIZE - formation.size()
 	formation_start.disabled = left != 0
+	for i in stage_buttons.size():
+		var st: int = i + 1
+		var sb: Button = stage_buttons[i]
+		sb.visible = true
+		if unlocked_stages.has(st):
+			sb.disabled = false
+			sb.text = "%sステージ%d\n%s" % ["✔ " if stage == st else "", st, STAGES[st]["name"]]
+			sb.modulate = Color(1, 1, 1) if stage == st else Color(0.6, 0.6, 0.6)
+		else:
+			sb.disabled = true
+			sb.text = "ステージ%d ？？？\nステージ%dをクリア" % [st, st - 1]
+			sb.modulate = Color(1, 1, 1)
 	formation_start.text = "この編成で始める" if left == 0 else "あと%d種類選んでね" % left
 
 
@@ -581,10 +626,19 @@ func _on_formation_pressed(i: int) -> void:
 	_render_formation()
 
 
+func _on_stage_pressed(st: int) -> void:
+	if phase != "formation" or not unlocked_stages.has(st):
+		return
+	stage = st
+	_render_formation()
+
+
 func _on_formation_start() -> void:
 	if phase != "formation" or formation.size() != FORMATION_SIZE:
 		return
 	for b in formation_buttons:
+		b.visible = false
+	for b in stage_buttons:
 		b.visible = false
 	formation_start.visible = false
 	_save_unlocks()
@@ -604,9 +658,17 @@ func _formation_deck() -> Array:
 func _load_unlocks() -> void:
 	unlocked = START_CARDS.duplicate()
 	formation = START_CARDS.duplicate()
+	unlocked_stages = [1]
+	stage = 1
 	var cf := ConfigFile.new()
 	if cf.load(UNLOCK_PATH) != OK:
 		return
+	for st in cf.get_value("unlock", "stages", [1]):
+		if STAGES.has(int(st)) and not unlocked_stages.has(int(st)):
+			unlocked_stages.append(int(st))
+	var cur: int = int(cf.get_value("unlock", "stage", 1))
+	if unlocked_stages.has(cur):
+		stage = cur
 	for id in cf.get_value("unlock", "cards", []):
 		if CARDS.has(id) and not unlocked.has(id):
 			unlocked.append(id)
@@ -622,6 +684,8 @@ func _save_unlocks() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("unlock", "cards", unlocked)
 	cf.set_value("unlock", "formation", formation)
+	cf.set_value("unlock", "stages", unlocked_stages)
+	cf.set_value("unlock", "stage", stage)
 	cf.save(UNLOCK_PATH)
 
 
@@ -693,7 +757,7 @@ func _new_game() -> void:
 	retry_button.visible = false
 	copy_button.visible = false
 	msg_label.text = ""
-	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty, "formation": formation.duplicate()}
+	var meta: Dictionary = {"source": "sim" if sim_mode else "human", "time": Time.get_datetime_string_from_system(true), "difficulty": difficulty, "formation": formation.duplicate(), "stage": stage}
 	meta.merge(sim_meta, true)
 	telemetry.start_game(meta)
 	if carried > 0:
@@ -713,7 +777,7 @@ func _next_wave() -> void:
 		# 最初は仲間が2〜3体しかいない。全滅で負けなので、いちばんやさしい群れの波から始める
 		next_wave_type = "swarm"
 	else:
-		var keys: Array = ["swarm", "tank", "shooter", "charge", "mixed"]
+		var keys: Array = STAGES[stage]["waves"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
 	if wave >= 2:
 		_offer_rewards()
@@ -749,7 +813,7 @@ func _render_rewards() -> void:
 		b.visible = true
 		b.text = "%s\n［%s］\n\n%s" % [r["name"], Rewards.RARITY_NAME[r["rarity"]], r["desc"]]
 		b.add_theme_color_override("font_color", _rarity_color(String(r["rarity"])))
-	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
+	preview_label.text = "次の敵：" + _wave_text(next_wave_type)
 	msg_label.text = "報酬を1つ選ぶ"
 
 
@@ -873,7 +937,7 @@ func _deal() -> void:
 		ids.append(o["id"])
 	telemetry.wave_dealt(wave, next_wave_type, ids)
 	telemetry.shop_opened(shop_type, coins)
-	preview_label.text = "次の敵：" + String(WAVE_TYPES[next_wave_type])
+	preview_label.text = "次の敵：" + _wave_text(next_wave_type)
 	_set_cards_visible(false)  # 報酬の3択のボタンを消す（消し忘れると、お店の品物に重なって見えていた）
 	_set_shop_visible(true)
 	_render_shop()
@@ -1266,7 +1330,7 @@ func _start_battle() -> void:
 	surrender_button.text = "あきらめる" if ritual_used else "あきらめる\n（最後の儀式）"
 	msg_label.text = ""
 	count_label.text = ""
-	preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
+	preview_label.text = "ウェーブ %d：%s" % [wave, _wave_text(next_wave_type)]
 	spawn_queue = _build_wave(next_wave_type, wave)
 	spawn_timer = 0.5
 	telemetry.reset_streaks()
@@ -1274,6 +1338,12 @@ func _start_battle() -> void:
 	battle_t = 0.0
 	rage_shown = false
 	telemetry.battle_started(allies.size())
+
+
+func _wave_text(kind: String) -> String:
+	if kind == "boss":
+		return String(BOSS_TEXT[STAGES[stage]["boss"]])
+	return String(WAVE_TYPES[kind])
 
 
 func _build_wave(kind: String, n: int) -> Array:
@@ -1293,13 +1363,20 @@ func _build_wave(kind: String, n: int) -> Array:
 			for i in 3:
 				q.append("swarm")
 		"boss":
-			# ボスは順番を混ぜない：子分が先に来て、そのあと大鬼、後ろから射手
+			# ボスは順番を混ぜない：子分が先に来て、そのあとボス、後ろから射手
 			for i in 4:
 				q.append("swarm")
-			q.append("boss")
+			q.append(String(STAGES[stage]["boss"]))
 			for i in 3:
 				q.append("shooter")
 			return q
+		"fort":
+			for i in 2 + int(n / 2):
+				q.append("ballista")
+			for i in 2 + int(n / 2):
+				q.append("shooter")
+			for i in 4 + n:
+				q.append("swarm")
 		"charge":
 			for i in 3 + n:
 				q.append("charger")
@@ -1347,7 +1424,7 @@ func _game_over(win: bool) -> void:
 	count_label.text = ""
 	preview_label.text = ""
 	if win:
-		msg_label.text = "全ウェーブ突破！\n仲間 %d体が生き残った" % allies.size()
+		msg_label.text = "%s 突破！\n仲間 %d体が生き残った" % [String(STAGES[stage]["name"]), allies.size()]
 	else:
 		var head: String = "仲間が全滅した…"
 		if ritual_reason == "wipe":
@@ -1358,11 +1435,19 @@ func _game_over(win: bool) -> void:
 		if ritual_outcome == "carry":
 			msg_label.text += "\n次は +%dコインで始まる" % CARRY_COINS
 	var got: Array = [] if sim_mode else _check_unlocks(win)
+	var new_stage: bool = false
+	if win and not sim_mode and STAGES.has(stage + 1) and not unlocked_stages.has(stage + 1):
+		unlocked_stages.append(stage + 1)
+		_save_unlocks()
+		new_stage = true
 	if not got.is_empty():
 		var names: Array = []
 		for id in got:
 			names.append(String(CARDS[id]["name"]))
 		preview_label.text = "新しい仲間が使えるようになった！\n" + "・".join(names)
+		_sfx("jackpot")
+	if new_stage:
+		preview_label.text = (preview_label.text + "\n" if preview_label.text != "" else "") + "ステージ%d「%s」に行けるようになった！" % [stage + 1, STAGES[stage + 1]["name"]]
 		_sfx("jackpot")
 	retry_button.visible = true
 	copy_button.visible = not sim_mode
@@ -1462,7 +1547,7 @@ func _ritual_finish() -> void:
 	if ritual_outcome in ["full", "revive"] and not allies.is_empty():
 		ritual_reason = ""
 		msg_label.text = ""
-		preview_label.text = "ウェーブ %d：%s" % [wave, String(WAVE_TYPES[next_wave_type])]
+		preview_label.text = "ウェーブ %d：%s" % [wave, _wave_text(next_wave_type)]
 		phase = "battle"
 		surrender_button.visible = true
 		surrender_button.text = "あきらめる"
@@ -1686,7 +1771,7 @@ func step_battle(delta: float) -> void:
 		spawn_timer = 0.45
 	var spawned: Array = []
 	for e in enemies:
-		if String(e["role"]) == "boss" and float(e["hp"]) > 0.0:
+		if BOSS_NAMES.has(String(e["role"])) and float(e["hp"]) > 0.0:
 			spawned.append_array(_boss_tick(e, delta))
 	enemies.append_array(spawned)
 	guardian_alive = false
@@ -1793,7 +1878,7 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 		var sb: Dictionary = {}
 		var sd: float = INF
 		for f in foes:
-			if float(f["hp"]) > 0.0 and String(f["role"]) == "shooter":
+			if float(f["hp"]) > 0.0 and bool(ENEMIES[f["role"]].get("ranged", false)):
 				var d0: float = pos.distance_to(f["pos"])
 				if d0 < sd:
 					sd = d0
@@ -1811,6 +1896,18 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 		aggro = 160.0
 	if not is_ally and (bool(ENEMIES[u["role"]].get("dive", false)) or bool(u.get("diving", false))):
 		return _pick_dive_target(u, foes)
+	# 矢の雨：将軍は後衛（前衛以外）の一番近い者を、どれだけ離れていても狙う
+	if not is_ally and String(u.get("skill", "")) == "volley":
+		var vb: Dictionary = {}
+		var vd: float = INF
+		for f in foes:
+			if float(f["hp"]) > 0.0 and String(f["row"]) != "front" and not _hidden(f):
+				var dv: float = pos.distance_to(f["pos"])
+				if dv < vd:
+					vd = dv
+					vb = f
+		if not vb.is_empty():
+			return vb
 	# 下の線まで来た敵は、どれだけ離れていても一番近い仲間を追う（陣地HPがないので、居座らせない）
 	if not is_ally and (u["pos"] as Vector2).y >= ENEMY_STOP_Y - 30.0:
 		aggro = INF
@@ -1819,7 +1916,7 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	for f in foes:
 		if float(f["hp"]) <= 0.0:
 			continue
-		if not is_ally and _hidden(f):
+		if not is_ally and float(u["range"]) > 40.0 and _hidden(f):
 			continue
 		var fp: Vector2 = f["pos"]
 		var d: float = pos.distance_to(fp)
@@ -1838,7 +1935,8 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 	return best
 
 
-# 影の刺客は、攻撃した直後の少しの間しか敵に見えない
+# 影の刺客は、攻撃した直後の少しの間しか、遠くから撃つ敵（射手・弩兵・将軍）に見えない。
+# 近くで戦う敵からは見える（全部の敵から見えなくすると、影の刺客ばかり出すのが一番強くなった）
 func _hidden(f: Dictionary) -> bool:
 	return String(f["role"]) == "assassin" and int(f["side"]) == 0 and battle_t >= float(f.get("seen_until", -1.0))
 
@@ -1857,7 +1955,8 @@ func _boss_tick(b: Dictionary, delta: float) -> Array:
 		b["skill_t"] = BOSS_REST
 		return out
 	var i: int = int(b.get("skill_i", 0))
-	var sk: Dictionary = BOSS_SKILLS[i % BOSS_SKILLS.size()]
+	var list: Array = GENERAL_SKILLS if String(b["role"]) == "general" else BOSS_SKILLS
+	var sk: Dictionary = list[i % list.size()]
 	b["skill_i"] = i + 1
 	b["skill"] = sk["id"]
 	b["skill_t"] = sk["time"]
@@ -1877,12 +1976,25 @@ func _boss_tick(b: Dictionary, delta: float) -> Array:
 			b["speed"] = float(ENEMIES["boss"]["speed"]) * 3.0
 		"harden":
 			b["armor_now"] = 0.25
+		"archers", "wall":
+			var bp2: Vector2 = b["pos"]
+			var kind: String = "shooter" if String(sk["id"]) == "archers" else "tank"
+			var cnt: int = GENERAL_ARCHERS if kind == "shooter" else GENERAL_WALL
+			for k in cnt:
+				var m2: Dictionary = _make_enemy(kind)
+				var dy: float = rng.randf_range(-10.0, 10.0) if kind == "shooter" else rng.randf_range(40.0, 60.0)
+				m2["pos"] = Vector2(clampf(bp2.x + rng.randf_range(-80.0, 80.0), 20.0, W - 20.0), bp2.y + dy)
+				out.append(m2)
+			effects.append({"type": "ring", "pos": bp2, "r": 70.0, "ttl": 0.5, "max": 0.5, "color": Color(0.7, 0.4, 1.0)})
+		"volley":
+			b["cd_max"] = float(ENEMIES["general"]["cd"]) * 0.5
 	return out
 
 
 func _boss_end_skill(b: Dictionary) -> void:
 	b["diving"] = false
-	b["speed"] = ENEMIES["boss"]["speed"]
+	b["speed"] = ENEMIES[b["role"]]["speed"]
+	b["cd_max"] = ENEMIES[b["role"]]["cd"]
 	b.erase("armor_now")
 	if not sim_mode and phase == "battle":
 		msg_label.text = ""
@@ -1899,7 +2011,7 @@ func _pick_dive_target(u: Dictionary, foes: Array) -> Dictionary:
 	var any: Dictionary = {}
 	var any_d: float = maxf(140.0, float(u["range"]) + 40.0)
 	for f in foes:
-		if float(f["hp"]) <= 0.0 or _hidden(f):
+		if float(f["hp"]) <= 0.0:
 			continue
 		var d: float = pos.distance_to(f["pos"])
 		if bool(f["taunt"]) and d < wall_d:
@@ -1963,7 +2075,7 @@ func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 				var away: Vector2 = (f["pos"] as Vector2) - (src["pos"] as Vector2)
 				if away.length() < 0.01:
 					away = Vector2(0, -1)
-				var k: float = GOLEM_KNOCK / (3.0 if String(f["role"]) == "boss" else 1.0)
+				var k: float = GOLEM_KNOCK / (3.0 if BOSS_NAMES.has(String(f["role"])) else 1.0)
 				f["pos"] = (f["pos"] as Vector2) + away.normalized() * k
 
 
@@ -2023,11 +2135,13 @@ func _draw() -> void:
 		_draw_effect(fx)
 	# ボスの大きな HP バー（画面上）
 	for e in enemies:
-		if String(e["role"]) == "boss" and float(e["hp"]) > 0.0:
+		if BOSS_NAMES.has(String(e["role"])) and float(e["hp"]) > 0.0:
 			var ratio_b: float = clampf(float(e["hp"]) / float(e["max_hp"]), 0.0, 1.0)
-			draw_string(font, Vector2(20, 128), "大鬼", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.6, 0.7))
-			draw_rect(Rect2(64, 116, 306, 12), Color(0, 0, 0, 0.7))
-			draw_rect(Rect2(64, 116, 306.0 * ratio_b, 12), Color(0.9, 0.2, 0.45))
+			var bn: String = String(BOSS_NAMES[e["role"]])
+			draw_string(font, Vector2(14, 128), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.6, 0.7))
+			var bx: float = 22.0 + 15.0 * float(bn.length())
+			draw_rect(Rect2(bx, 116, 376.0 - bx, 12), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(bx, 116, (376.0 - bx) * ratio_b, 12), Color(0.9, 0.2, 0.45))
 	if phase == "draw" or phase == "result" or phase == "ritual" or phase == "ritual_result":
 		draw_rect(Rect2(0, 0, W, H), Color(0, 0, 0, 0.6))
 		# 最後の儀式の魔法陣は紫で見せる
