@@ -32,6 +32,8 @@ NODE_PATH=$(npm root -g) node tests/browser/browser_test.js <出力先> <スク�
 GODOT=$GODOT tools/balance_check.sh quick sim_out/q     # 約8分。カードの選び方の偏り
 GODOT=$GODOT tools/balance_check.sh full  sim_out/f     # 約4分。腕前・品物の買い方・難しさ・1ウェーブごとの流れ
 ```
+下の目安は**ステージ1（平均のステージ）用**。ステージ2からは `docs/stages.json` の狙いと比率に合っているかを `python3 tools/stage_check.py <ステージ番号>` で見る（作り方はスキル `make-content`）。仲間の数値を変えたら、全部のステージを測る。
+
 目安（`tools/balance_summary.py` が最後に照らし合わせる。60ゲームでも ±10% はぶれる）：
 - ふつう・腕前「普通」・混ぜる・余りで品物（smart）：**75〜85%**（守さんの腕前＝「普通」）
 - どの「〇〇多め」「〇〇ばかり」も、混ぜるより **10 ポイント以上** 強くない（「〇〇だけ出せばいい」にしない）
@@ -52,7 +54,7 @@ GODOT=$GODOT tools/balance_check.sh full  sim_out/f     # 約4分。腕前・品
 4. 同じ種類が2回漏れたら、この手順書（SKILL.md）の確認を足す
 
 ## 大事にしていること（守さんの考え）
-- 「〇〇だけ出せばいい」にしない
+- 「〇〇だけ出せばいい」にしない（ステージごとの有利・不利はあってよい。答えは2つ以上）
 - 守さんの腕前＝ボットの「普通」
 - 上手に描くと得をする
 - 運と腕前の両方
