@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>横型の試作</title>
+<meta name="claude:search" content="横型のカード召喚ゲームの試作。仲間が左から、敵が右から来て自動で戦う戦闘画面。最初から遊ぶか、36体の大人数で見るかを選べる。縦持ちのスマホでは画面を横に回して表示する。">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+html,body{margin:0;height:100%;background:#0c0e1a;overflow:hidden;touch-action:none;color-scheme:dark}
+canvas{display:block;width:100vw;height:100vh;height:100dvh;-webkit-user-select:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="横型の戦闘画面"></canvas>
+<script>
+// 横型の試作の軽い版。scripts/Yoko.gd と同じ決まり・同じ数値（強さの表は scripts/Main.gd から写した）
+// 確認：node tests/yoko_web_test.js
+const W = 844, H = 390, TOP = 84, BOTTOM = 356, MAX_WAVE = 8;
+const HOME_X = { front: 250, mid: 175, back: 105 };
+const LEAD = 170, SIGHT = 420, LANE = 1.5, RETARGET = 0.6, JOIN = 7, GROWTH = 0.48, RAGE_AFTER = 60, RAGE_STEP = 15;
+const FIRST = ['guardian', 'striker', 'mage', 'archer', 'guardian', 'striker'];
+const JOIN_ROLES = ['guardian', 'guardian', 'striker', 'striker', 'mage', 'archer', 'archer', 'dragon', 'assassin'];
+const WAVES = ['swarm', 'swarm', 'shooter', 'charge', 'tank', 'mixed', 'shooter', 'boss'];
+const WAVE_NAMES = { swarm: '群れ', shooter: '射手', charge: '突撃', tank: '重装', mixed: '混成', boss: '大鬼' };
+const CARDS = {
+  guardian: { letter: '守', color: '#73b3ff', hp: 300, atk: 10, range: 6, speed: 45, cd: 1, splash: 0, taunt: true, radius: 13, row: 'front' },
+  striker: { letter: '剣', color: '#ff994d', hp: 110, atk: 30, range: 6, speed: 75, cd: 0.9, splash: 0, radius: 11, row: 'front' },
+  mage: { letter: '魔', color: '#bf80ff', hp: 60, atk: 12, range: 150, speed: 40, cd: 1.5, splash: 55, radius: 10, row: 'back' },
+  archer: { letter: '弓', color: '#66ff80', hp: 65, atk: 11.5, range: 190, speed: 45, cd: 0.8, splash: 0, radius: 10, row: 'back' },
+  dragon: { letter: '竜', color: '#ffd933', hp: 250, atk: 29, range: 120, speed: 50, cd: 1.25, splash: 38, radius: 17, row: 'mid' },
+  assassin: { letter: '影', color: '#8c8cb3', hp: 170, atk: 34, range: 6, speed: 95, cd: 0.8, splash: 0, radius: 10, row: 'front', unlock: 1.2 },
+};
+const ENEMIES = {
+  swarm: { letter: '鬼', color: '#ff6659', hp: 28, atk: 5, range: 6, speed: 55, cd: 0.8, splash: 0, radius: 9 },
+  tank: { letter: '重', color: '#bf4d4d', hp: 260, atk: 20, range: 6, speed: 30, cd: 1.3, splash: 0, radius: 16, armor: 0.5 },
+  charger: { letter: '突', color: '#ffb333', hp: 80, atk: 13, range: 6, speed: 95, cd: 0.7, splash: 0, radius: 10, dive: true, armor: 0.7 },
+  boss: { letter: '鬼', color: '#cc2673', hp: 1700, atk: 30, range: 8, speed: 22, cd: 1.2, splash: 30, radius: 28, armor: 0.8 },
+  shooter: { letter: '射', color: '#ff8cbf', hp: 45, atk: 9, range: 150, speed: 40, cd: 1.2, splash: 0, radius: 10 },
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+class Game {
+  constructor(rnd = Math.random) {
+    this.rnd = rnd; this.phase = 'title'; this.wave = 0; this.allies = []; this.enemies = []; this.queue = []; this.fx = [];
+    this.id = 0; this.battleT = 0; this.spawnT = 0; this.wait = 0; this.backLine = -1;
+  }
+  rf(a, b) { return a + this.rnd() * (b - a); }
+  start(crowd) {
+    this.allies = []; this.enemies = []; this.fx = []; this.wave = crowd ? 5 : 0;
+    const mix = ['guardian', 'striker', 'mage', 'archer', 'dragon', 'assassin', 'guardian', 'striker', 'archer'];
+    if (crowd) for (let i = 0; i < 36; i++) this.join(mix[i % 9]);
+    else FIRST.forEach((r) => this.join(r));
+    this.nextWave(false);
+  }
+  nextWave(join) {
+    this.wave++;
+    if (join) for (let i = 0; i < JOIN; i++) this.join(JOIN_ROLES[Math.floor(this.rnd() * JOIN_ROLES.length)]);
+    this.arrange(); this.phase = 'ready'; this.wait = 1.8;
+  }
+  join(role) { this.allies.push(this.make(CARDS[role], role, 0, this.rf(-80, -20), this.rf(TOP, BOTTOM), 1.2 * (CARDS[role].unlock || 1))); }
+  make(c, role, side, x, y, m) {
+    return { ...c, id: ++this.id, role, side, x, y, hx: x, hy: y, hp: c.hp * m, max: c.hp * m, atk: c.atk * m, cdMax: c.cd, cd: 0,
+      armor: c.armor || 1, flash: 0, target: null, think: 0, pushed: 0, fighting: false };
+  }
+  arrange() {
+    for (const row in HOME_X) {
+      const l = this.allies.filter((u) => u.row === row), per = 9;
+      l.forEach((u, i) => {
+        const col = Math.floor(i / per), n = Math.min(per, l.length - col * per);
+        u.hx = HOME_X[row] - 26 * col; u.hy = TOP + (BOTTOM - TOP) * ((i % per) + 0.5) / n;
+      });
+    }
+  }
+  buildWave(kind, n) {
+    const q = [], add = (r, k) => { for (let i = 0; i < k; i++) q.push(r); };
+    if (kind === 'swarm') add('swarm', 10 + n * 3);
+    else if (kind === 'tank') { add('tank', 1 + n); add('swarm', 4); }
+    else if (kind === 'shooter') { add('shooter', 3 + n); add('swarm', 3); }
+    else if (kind === 'charge') { add('charger', 3 + n); add('swarm', 3); }
+    else if (kind === 'boss') { add('swarm', 4); add('boss', 1); add('shooter', 3); return q; }
+    else { add('swarm', 6 + n * 2); add('charger', 1 + Math.floor(n / 3)); add('tank', 1 + Math.floor(n / 2)); add('shooter', 2 + Math.floor(n / 2)); }
+    for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+    return q;
+  }
+  tick(dt) {
+    if (this.phase === 'ready' || this.phase === 'clear') {
+      for (const u of this.allies) {
+        const d = Math.hypot(u.hx - u.x, u.hy - u.y), s = Math.min(d, 260 * dt);
+        if (d > 0) { u.x += (u.hx - u.x) / d * s; u.y += (u.hy - u.y) / d * s; }
+      }
+      this.wait -= dt;
+      if (this.wait <= 0) {
+        if (this.phase === 'clear') this.nextWave(true);
+        else { this.phase = 'battle'; this.battleT = 0; this.spawnT = 0; this.queue = this.buildWave(WAVES[this.wave - 1], this.wave); }
+      }
+    } else if (this.phase === 'battle') this.step(dt);
+    this.fx.forEach((f) => { f.ttl -= dt; });
+    this.fx = this.fx.filter((f) => f.ttl > 0);
+  }
+  step(dt) {
+    this.battleT += dt; this.spawnT -= dt;
+    if (this.spawnT <= 0 && this.queue.length) {
+      const k = this.queue.shift();
+      this.enemies.push(this.make(ENEMIES[k], k, 1, W + 20, this.rf(TOP + 10, BOTTOM - 10), 1 + GROWTH * (this.wave - 1)));
+      this.spawnT = 0.45;
+    }
+    const rear = this.allies.filter((u) => u.row !== 'front');
+    this.backLine = rear.length ? rear.reduce((s, u) => s + u.x, 0) / rear.length : -1;
+    for (const u of this.allies) this.update(u, this.enemies, dt);
+    for (const u of this.enemies) this.update(u, this.allies, dt);
+    this.spread(this.allies); this.spread(this.enemies);
+    this.allies = this.allies.filter((u) => u.hp > 0); this.enemies = this.enemies.filter((u) => u.hp > 0);
+    if (!this.allies.length) this.phase = 'lose';
+    else if (!this.enemies.length && !this.queue.length) {
+      if (this.wave >= MAX_WAVE) { this.phase = 'win'; return; }
+      for (const u of this.allies) { u.hp += (u.max - u.hp) * 0.5; u.target = null; }
+      this.arrange(); this.phase = 'clear'; this.wait = 1.6;
+    }
+  }
+  update(u, foes, dt) {
+    if (u.hp <= 0) return;
+    u.cd -= dt; u.think -= dt; u.pushed = Math.max(0, u.pushed - dt); u.flash = Math.max(0, u.flash - dt);
+    const reach = (t) => u.range + u.radius + t.radius;
+    // 届いている相手は、倒すまで変えない。届いていないときだけ、ときどき選び直す
+    if (!(u.target && u.target.hp > 0) || (u.think <= 0 && dist(u, u.target) > reach(u.target))) { u.target = this.choose(u, foes); u.think = RETARGET; }
+    const t = u.target, ally = u.side === 0;
+    u.fighting = false;
+    if (!t) { if (!ally) u.x -= u.speed * dt; return; }  // 仲間は戻らず、その場で次を待つ
+    const d = dist(u, t);
+    if (d <= reach(t)) { u.fighting = true; if (u.cd <= 0) { u.cd = u.cdMax; this.attack(u, t, foes); } return; }
+    let sx = (t.x - u.x) / d * u.speed * dt, sy = (t.y - u.y) / d * u.speed * dt;
+    if (ally && u.row === 'front' && u.role !== 'assassin' && this.backLine >= 0 && sx > 0) {
+      sx = clamp(this.backLine + LEAD - u.x, 0, sx);  // 後ろの仲間を置いていかない
+      if (sx <= 0.01) return;
+    }
+    if (u.pushed > 0) sy = 0;
+    if (Math.abs(t.x - u.x) > 200) sy *= 0.3;
+    u.x += sx; u.y += sy;
+  }
+  choose(u, foes) {
+    const ally = u.side === 0;
+    let best = null, bd = Infinity, sight = ally ? SIGHT : (u.x < 60 ? Infinity : Math.max(150, u.range + 50));
+    if (u.dive || (ally && u.role === 'assassin')) sight = 900;
+    for (const f of foes) {
+      if (f.hp <= 0 || (ally && f.x > W - 10)) continue;
+      let d = dist(u, f);
+      if (d > sight) continue;
+      if (ally && u.row === 'front' && u.role !== 'assassin') d += Math.abs(f.y - u.y) * LANE;
+      if (ally && u.role === 'assassin' && f.range > 40) d -= 1000;
+      if (!ally && f.taunt) d -= !u.dive || d > 90 ? 70 : 2000;
+      if (u.dive && f.row !== 'front') d -= 1000;
+      if (d < bd) { bd = d; best = f; }
+    }
+    return best;
+  }
+  attack(u, t, foes) {
+    let dmg = u.atk;
+    if (u.side === 1 && this.battleT > RAGE_AFTER) dmg *= 2 ** ((this.battleT - RAGE_AFTER) / RAGE_STEP);
+    if (u.range > 40) this.fx.push({ type: 'shot', x: u.x, y: u.y, x2: t.x, y2: t.y, ttl: 0.15, max: 0.15, color: u.color });
+    if (u.splash) {
+      this.fx.push({ type: 'ring', x: t.x, y: t.y, r: u.splash, ttl: 0.25, max: 0.25, color: u.color });
+      const c = { x: t.x, y: t.y };
+      for (const f of foes) if (dist(f, c) <= u.splash) this.hurt(u, f, dmg);
+    } else this.hurt(u, t, dmg);
+  }
+  hurt(u, f, dmg) {
+    if (f.hp <= 0) return;
+    f.hp -= u.range > 40 ? dmg * f.armor : dmg; f.flash = 0.1;
+    if (f.hp <= 0) this.fx.push({ type: 'burst', x: f.x, y: f.y, ttl: 0.35, max: 0.35, color: f.color });
+  }
+  // 重なりは、上下だけ・少しずつほどく。戦っている者は動かさない
+  spread(l) {
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+      const a = l[i], b = l[j], gy = b.y - a.y, over = a.radius + b.radius - dist(a, b);
+      if (over <= 3) continue;
+      const p = (Math.abs(gy) > 0.5 ? Math.sign(gy) : 1) * Math.min(over * 0.1, 0.6);
+      if (!a.fighting) { a.pushed = 0.5; a.y = clamp(a.y - p, TOP, BOTTOM); }
+      if (!b.fighting) { b.pushed = 0.5; b.y = clamp(b.y + p, TOP, BOTTOM); }
+    }
+  }
+}
+
+if (typeof document === 'undefined') module.exports = { Game };
+else {
+  const cv = document.getElementById('c'), g = cv.getContext('2d'), game = new Game();
+  let speed = 1, view = { s: 1, ox: 0, oy: 0, rot: false };
+  const buttons = () => ['title', 'win', 'lose'].includes(game.phase)
+    ? [{ x: 212, y: 230, w: 200, h: 56, t: '最初から遊ぶ', f: () => game.start(false) }, { x: 432, y: 230, w: 200, h: 56, t: '大人数で見る（36体）', f: () => game.start(true) }]
+    : [{ x: 716, y: 8, w: 116, h: 46, t: 'はやさ ×' + speed, f: () => { speed = speed % 3 + 1; } }];
+  const fit = () => {
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = w * dpr; cv.height = h * dpr;
+    const rot = h > w, a = rot ? h : w, b = rot ? w : h, s = Math.min(a / W, b / H);
+    view = { s, ox: (a - W * s) / 2, oy: (b - H * s) / 2, rot, w, h, dpr };
+  };
+  addEventListener('resize', fit); fit();
+  cv.addEventListener('pointerdown', (e) => {
+    const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const x = ((view.rot ? py : px) - view.ox) / view.s, y = ((view.rot ? view.w - px : py) - view.oy) / view.s;
+    const b = buttons().find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
+    if (b) b.f();
+  });
+  const text = (s, x, y, size, col = '#fff', al = 'left') => { g.font = `${size}px "Hiragino Sans","Noto Sans JP",sans-serif`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
+  const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(r, 0), 0, 7); g.fillStyle = c; g.fill(); };
+  const unit = (u) => {
+    disc(u.x, u.y + u.radius * 0.75, u.radius * 0.85, '#0004'); disc(u.x, u.y, u.radius, u.flash > 0 ? '#fff' : u.color);
+    g.lineWidth = 1.8; g.strokeStyle = u.side ? '#590000' : '#ffffffd9'; g.stroke();
+    text(u.letter, u.x, u.y + u.radius * 0.4, Math.round(u.radius * 1.15), '#000d', 'center');
+    const w = clamp(u.max / 8, 12, 46), y = u.y - u.radius - 7;
+    g.fillStyle = '#000b'; g.fillRect(u.x - w / 2, y, w, 4); g.fillStyle = u.side ? '#ff594d' : '#4dff73'; g.fillRect(u.x - w / 2, y, w * clamp(u.hp / u.max, 0, 1), 4);
+  };
+  const draw = () => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0c0e1a'; g.fillRect(0, 0, cv.width, cv.height);
+    const k = view.dpr;
+    if (view.rot) g.setTransform(0, k, -k, 0, view.w * k, 0); else g.setTransform(k, 0, 0, k, 0, 0);
+    g.translate(view.ox, view.oy); g.scale(view.s, view.s);
+    g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip();
+    g.fillStyle = '#171a33'; g.fillRect(0, 0, W, 62); g.fillStyle = '#263333'; g.fillRect(0, 62, W, H);
+    g.strokeStyle = '#ffffff0a'; g.lineWidth = 3;
+    for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(i * 140 + 40, 62); g.lineTo(i * 140 - 30, H); g.stroke(); }
+    [...game.allies, ...game.enemies].sort((a, b) => a.y - b.y).forEach(unit);
+    for (const f of game.fx) {
+      const a = clamp(f.ttl / f.max, 0, 1); g.globalAlpha = a; g.strokeStyle = f.color; g.lineWidth = 2;
+      if (f.type === 'shot') { g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(f.x2, f.y2); g.stroke(); }
+      else if (f.type === 'ring') { g.beginPath(); g.arc(f.x, f.y, f.r * (1.15 - 0.3 * a), 0, 7); g.stroke(); }
+      else disc(f.x, f.y, 16 * (1 - a) + 4, f.color);
+      g.globalAlpha = 1;
+    }
+    const over = ['title', 'win', 'lose'].includes(game.phase);
+    if (over) {
+      g.fillStyle = '#0009'; g.fillRect(0, 0, W, H);
+      text({ title: '横型の試作（戦闘だけ）', win: '8ウェーブ突破！', lose: `全滅… ウェーブ ${game.wave} まで` }[game.phase], W / 2, 130, 34, '#fff', 'center');
+      text(game.phase === 'title' ? '仲間は左から、敵は右から。全員やられたら終わり' : `仲間 ${game.allies.length}体`, W / 2, 176, 17, '#d9d9e6', 'center');
+    } else {
+      text(`ウェーブ ${game.wave}/${MAX_WAVE}  ${WAVE_NAMES[WAVES[game.wave - 1]]}`, 16, 38, 20);
+      text(`仲間 ${game.allies.length}体`, 300, 38, 20, '#80ffa6'); text(`敵 ${game.enemies.length + (game.phase === 'battle' ? game.queue.length : 0)}体`, 450, 38, 20, '#ff998c');
+      if (game.phase === 'clear') text(`ウェーブ ${game.wave} 突破！`, W / 2, 200, 30, '#fff', 'center');
+    }
+    for (const b of buttons()) { g.fillStyle = over ? '#3d6fd9' : '#2b3157'; g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.fill(); text(b.t, b.x + b.w / 2, b.y + b.h / 2 + 6, 17, '#fff', 'center'); }
+    g.restore();
+  };
+  let last = 0;
+  const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; for (let i = 0; i < speed; i++) game.tick(dt); draw(); requestAnimationFrame(loop); };
+  requestAnimationFrame((n) => { last = n; loop(n); });
+}
+</script>
+</body>
+</html>

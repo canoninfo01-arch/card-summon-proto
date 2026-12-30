@@ -21,3 +21,8 @@
 ## 書き出し方
 `godot --headless --export-release Yoko build_yoko/index.html`。確認は `godot --headless --script res://tests/yoko_test.gd`。
 縦型の書き出し（Web）は今までどおり縦型の画面から始まる。
+
+## スマホで見る版（web_yoko/index.html）
+Godot の書き出しは約43MBあり、守さんが開いたとき途中で止まった（スマホ側の原因は確かめられていない）。
+同じ決まり・同じ数値の軽い版を1ファイルで作り、見せるのはこちらにした。縦持ちのままでも、画面を回して大きく出す。
+確認は `node tests/yoko_web_test.js`（100回ずつ：前衛の逆戻り 36体で10秒に0.59回）。動きを変えるときは `scripts/Yoko.gd` とそろえる。
