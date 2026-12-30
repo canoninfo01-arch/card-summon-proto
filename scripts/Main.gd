@@ -147,11 +147,18 @@ const ENEMIES := {
 const BOSS_NAMES := {"boss": "大鬼", "general": "弓の将軍"}
 
 # ステージ。ステージ1をどれかの難しさでクリアすると、ステージ2が選べる。
-# waves は 2〜7ウェーブ目に出る敵の種類（同じものを複数書くと出やすい）、boss は8ウェーブ目のボス
+# waves は 2〜7ウェーブ目にくじ引きで出る敵の種類（同じものを複数書くと出やすい）、boss は8ウェーブ目のボス。
+# fixed は出る位置を決めた波（ウェーブ番号 → 種類）。山場はくじ引きにせず、ここに書く
 const STAGES := {
 	1: {"name": "鬼の野原", "waves": ["swarm", "tank", "shooter", "charge", "mixed"], "boss": "boss"},
-	2: {"name": "射手の砦", "waves": ["shooter", "fort", "fort", "charge", "tank", "mixed"], "boss": "general"},
+	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "boss": "general"},
 }
+
+# 砦の守り：弩兵と射手の数（それぞれ）と、前に出る鬼の数
+const FORT_BIG := 7
+const FORT_GUNS := 4
+const FORT_GUNS_BIG := 8
+const FORT_SWARM := 8
 
 const WAVE_TYPES := {
 	"swarm": "群れの波（弱いのが大量に来る）",
@@ -776,6 +783,8 @@ func _next_wave() -> void:
 	elif wave == 1:
 		# 最初は仲間が2〜3体しかいない。全滅で負けなので、いちばんやさしい群れの波から始める
 		next_wave_type = "swarm"
+	elif (STAGES[stage].get("fixed", {}) as Dictionary).has(wave):
+		next_wave_type = String(STAGES[stage]["fixed"][wave])
 	else:
 		var keys: Array = STAGES[stage]["waves"]
 		next_wave_type = keys[rng.randi_range(0, keys.size() - 1)]
@@ -1371,11 +1380,13 @@ func _build_wave(kind: String, n: int) -> Array:
 				q.append("shooter")
 			return q
 		"fort":
-			for i in 2 + int(n / 2):
+			# 山場。2回目（FORT_BIG ウェーブ目から）は、弩兵と射手がぐっと増える
+			var guns: int = FORT_GUNS_BIG if n >= FORT_BIG else FORT_GUNS
+			for i in guns:
 				q.append("ballista")
-			for i in 2 + int(n / 2):
+			for i in guns:
 				q.append("shooter")
-			for i in 4 + n:
+			for i in FORT_SWARM:
 				q.append("swarm")
 		"charge":
 			for i in 3 + n:
