@@ -7,6 +7,7 @@ config_version=5
 config/name="Card Summon Proto"
 config/description="カードを描く召喚（試作）"
 run/main_scene="res://scenes/Main.tscn"
+run/main_scene.yoko="res://scenes/Yoko.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 
 [display]

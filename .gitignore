@@ -6,3 +6,4 @@ sim_out/
 *.uid
 browser_out/
 live_out/
+build_yoko/
