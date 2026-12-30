@@ -197,6 +197,34 @@ func _process(_delta: float) -> bool:
 	if not seen_general or skills.size() < 3:
 		push_error("ステージ2のボスが出ない・技を使わない")
 		ok = false
+	# 10. ステージ2の山場「砦の守り」は、くじ引きではなく必ず4・7ウェーブ目だけに出るか
+	for g in 5:
+		main.call("_new_game")
+		var forts: Array = []
+		for w in range(2, 8):
+			main.set("wave", w - 1)
+			main.call("_next_wave")
+			if String(main.get("next_wave_type")) == "fort":
+				forts.append(w)
+		if forts != [4, 7]:
+			push_error("砦の守りの出る位置がおかしい: %s" % str(forts))
+			ok = false
+	# 11. 影の刺客が懐に入ると、ステージ2の射手は撃てない。離れていれば撃つ。ステージ1ではいつでも撃つ
+	for c in [[2, 30.0, false], [2, 120.0, true], [1, 30.0, true]]:
+		main.set("stage", c[0])
+		main.set("phase", "battle")
+		var sh: Dictionary = main.call("_make_enemy", "shooter")
+		sh["pos"] = Vector2(195, 400)
+		var sha: Dictionary = main.call("_make_ally", "assassin", 1.0)
+		sha["pos"] = Vector2(195, 400.0 + float(c[1]))
+		var gd: Dictionary = main.call("_make_ally", "guardian", 1.0)
+		gd["pos"] = Vector2(320, 400)
+		main.set("allies", [sha, gd])
+		var state: String = main.call("_update_unit", sh, [sha, gd], 1.0 / 30.0, false)
+		print("panic: stage=%d 距離=%.0f → %s" % [c[0], c[1], state])
+		if (state == "attack") != bool(c[2]):
+			push_error("影の刺客が懐に入ったときの、射手の動きがおかしい")
+			ok = false
 	main.set("stage", 1)
 	quit(0 if ok else 1)
 	return false

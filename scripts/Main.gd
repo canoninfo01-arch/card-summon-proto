@@ -148,10 +148,11 @@ const BOSS_NAMES := {"boss": "大鬼", "general": "弓の将軍"}
 
 # ステージ。ステージ1をどれかの難しさでクリアすると、ステージ2が選べる。
 # waves は 2〜7ウェーブ目にくじ引きで出る敵の種類（同じものを複数書くと出やすい）、boss は8ウェーブ目のボス。
-# fixed は出る位置を決めた波（ウェーブ番号 → 種類）。山場はくじ引きにせず、ここに書く
+# fixed は出る位置を決めた波（ウェーブ番号 → 種類）。山場はくじ引きにせず、ここに書く。
+# panic は、影の刺客がこの距離まで近づくと、遠くから撃つ敵が慌てて撃てなくなる（書いていないステージでは起きない）
 const STAGES := {
 	1: {"name": "鬼の野原", "waves": ["swarm", "tank", "shooter", "charge", "mixed"], "boss": "boss"},
-	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "boss": "general"},
+	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "panic": 70.0, "boss": "general"},
 }
 
 # 砦の守り：弩兵と射手の数（それぞれ）と、前に出る鬼の数
@@ -1849,6 +1850,8 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 	if pos.distance_to(tpos) > reach:
 		u["pos"] = pos.move_toward(tpos, speed * delta)
 		return "move"
+	elif not is_ally and _panicked(u):
+		return "wait"
 	elif float(u["cd"]) <= 0.0:
 		u["cd"] = u["cd_max"]
 		if String(u["role"]) == "assassin":
@@ -1950,6 +1953,17 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 # 近くで戦う敵からは見える（全部の敵から見えなくすると、影の刺客ばかり出すのが一番強くなった）
 func _hidden(f: Dictionary) -> bool:
 	return String(f["role"]) == "assassin" and int(f["side"]) == 0 and battle_t >= float(f.get("seen_until", -1.0))
+
+
+# 影の刺客に懐に入られた、遠くから撃つ敵（ステージ2だけ）。1体でもまとめて黙らせられるので、少し混ぜるだけでも効く
+func _panicked(e: Dictionary) -> bool:
+	var reach: float = float(STAGES[stage].get("panic", 0.0))
+	if reach <= 0.0 or not bool(ENEMIES[e["role"]].get("ranged", false)):
+		return false
+	for a in allies:
+		if String(a["role"]) == "assassin" and float(a["hp"]) > 0.0 and (a["pos"] as Vector2).distance_to(e["pos"]) <= reach:
+			return true
+	return false
 
 
 # ボスの技を進める。新しく出した子分を返す
@@ -2192,6 +2206,9 @@ func _draw_unit(u: Dictionary) -> void:
 		draw_arc(p, r, 0.0, TAU, 24, Color(0.3, 0.0, 0.0), 2.0)
 		if float(u.get("slow_t", 0.0)) > 0.0:
 			draw_arc(p, r + 2.5, 0.0, TAU, 24, Color(0.55, 0.9, 1.0, 0.9), 2.0)
+		if phase == "battle" and _panicked(u):
+			# 影の刺客に懐に入られて慌てている（撃てない）
+			draw_string(font, Vector2(p.x + r * 0.6, p.y - r * 0.6), "！", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.95, 0.3))
 		match String(u.get("skill", "")):
 			"harden":
 				draw_arc(p, r + 4.0, 0.0, TAU, 32, Color(0.75, 0.8, 0.9), 5.0)
