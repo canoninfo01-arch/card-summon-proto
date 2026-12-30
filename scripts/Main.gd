@@ -140,7 +140,7 @@ const ENEMIES := {
 	"shooter": {"letter": "射", "color": Color(1.0, 0.55, 0.75), "hp": 45.0, "atk": 9.0, "range": 150.0, "speed": 40.0, "cd": 1.2, "splash": 0.0, "radius": 10.0, "base_dmg": 1, "ranged": true},
 	# ステージ2の敵：弩兵。射手より遠くから、重い矢をゆっくり撃つ。打たれ弱い
 	"ballista": {"letter": "弩", "color": Color(0.85, 0.6, 1.0), "hp": 60.0, "atk": 14.0, "range": 170.0, "speed": 32.0, "cd": 2.4, "splash": 0.0, "radius": 11.0, "base_dmg": 1, "ranged": true},
-	# ステージ2のボス：弓の将軍。後ろに陣取って撃つ。技は 弓兵隊を呼ぶ → 矢の雨（後衛を狙って速く撃つ）→ 盾の壁（重装を2体呼ぶ）
+	# ステージ2のボス：弓の将軍。後ろに陣取って撃つ。技は 弓兵隊を呼ぶ → 矢の雨（後衛を狙って速く撃つ）→ 盾の壁（重装と鬼を呼ぶ）
 	"general": {"letter": "将", "color": Color(0.55, 0.25, 0.85), "hp": 650.0, "atk": 12.0, "range": 140.0, "speed": 20.0, "cd": 1.6, "splash": 30.0, "radius": 26.0, "base_dmg": 10, "armor": 1.0, "ranged": true},
 }
 # ボスの名前（画面上の HP バーに出す）
@@ -202,7 +202,8 @@ const GENERAL_SKILLS := [
 	{"id": "wall", "time": 0.6, "text": "将軍が盾の壁を呼んだ！"},
 ]
 const GENERAL_ARCHERS := 2
-const GENERAL_WALL := 2
+# 盾の壁：重装1体と鬼4体。重装2体だと、矢が効きにくくて「弓で撃ち勝つ」が消えていた
+const GENERAL_WALL := ["tank", "swarm", "swarm", "swarm", "swarm"]
 const BOSS_REST := 3.0
 const BOSS_SUMMON := 8
 const INTEREST_MAX := 2
@@ -2003,9 +2004,12 @@ func _boss_tick(b: Dictionary, delta: float) -> Array:
 			b["armor_now"] = 0.25
 		"archers", "wall":
 			var bp2: Vector2 = b["pos"]
-			var kind: String = "shooter" if String(sk["id"]) == "archers" else "tank"
-			var cnt: int = GENERAL_ARCHERS if kind == "shooter" else GENERAL_WALL
-			for k in cnt:
+			var called: Array = GENERAL_WALL
+			if String(sk["id"]) == "archers":
+				called = []
+				for k in GENERAL_ARCHERS:
+					called.append("shooter")
+			for kind in called:
 				var m2: Dictionary = _make_enemy(kind)
 				var dy: float = rng.randf_range(-10.0, 10.0) if kind == "shooter" else rng.randf_range(40.0, 60.0)
 				m2["pos"] = Vector2(clampf(bp2.x + rng.randf_range(-80.0, 80.0), 20.0, W - 20.0), bp2.y + dy)
