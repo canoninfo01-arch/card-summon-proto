@@ -152,13 +152,13 @@ const BOSS_NAMES := {"boss": "大鬼", "general": "弓の将軍"}
 # panic は、影の刺客がこの距離まで近づくと、遠くから撃つ敵が慌てて撃てなくなる（書いていないステージでは起きない）
 const STAGES := {
 	1: {"name": "鬼の野原", "waves": ["swarm", "tank", "shooter", "charge", "mixed"], "boss": "boss"},
-	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "panic": 70.0, "boss": "general"},
+	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "panic": 110.0, "boss": "general"},
 }
 
 # 砦の守り：弩兵と射手の数（それぞれ）と、前に出る鬼の数
 const FORT_BIG := 7
 const FORT_GUNS := 4
-const FORT_GUNS_BIG := 8
+const FORT_GUNS_BIG := 11
 const FORT_SWARM := 8
 
 const WAVE_TYPES := {

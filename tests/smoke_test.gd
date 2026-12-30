@@ -210,7 +210,7 @@ func _process(_delta: float) -> bool:
 			push_error("砦の守りの出る位置がおかしい: %s" % str(forts))
 			ok = false
 	# 11. 影の刺客が懐に入ると、ステージ2の射手は撃てない。離れていれば撃つ。ステージ1ではいつでも撃つ
-	for c in [[2, 30.0, false], [2, 120.0, true], [1, 30.0, true]]:
+	for c in [[2, 30.0, false], [2, 150.0, true], [1, 30.0, true]]:
 		main.set("stage", c[0])
 		main.set("phase", "battle")
 		var sh: Dictionary = main.call("_make_enemy", "shooter")
