@@ -1,0 +1,37 @@
+{
+  "読み方": "ステージの狙いと比率。守さんが決める所で、Claude は結果に合わせて勝手に書き換えない。win は勝率の幅(%)、gap は基準(base)との差の幅(ポイント)。判定は tools/stage_check.py",
+  "stages": {
+    "1": {
+      "name": "鬼の野原",
+      "status": "目安は check-change から写した",
+      "concept": "平均のステージ。どの仲間にも出番があり、特に有利な編成がない",
+      "peak": null,
+      "base": {"name": "5種類を混ぜる", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "random", "win": [75, 85]},
+      "limits": [
+        {"name": "守護者多め", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_guardian", "gap": [-100, 10]},
+        {"name": "剣士多め", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_striker", "gap": [-100, 10]},
+        {"name": "魔導士多め", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_mage", "gap": [-100, 10]},
+        {"name": "弓兵多め", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_archer", "gap": [-100, 10]},
+        {"name": "竜多め", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_dragon", "gap": [-100, 10]},
+        {"name": "影の刺客多め", "formation": ["guardian", "striker", "mage", "assassin", "dragon"], "strategy": "lean_assassin", "gap": [-100, 10]}
+      ],
+      "difficulty": {"easy": [85, 95], "hard": [10, 25]}
+    },
+    "2": {
+      "name": "射手の砦",
+      "status": "仮（Claude の案。守さんの確認待ち）",
+      "concept": "遠くから撃たれて苦しい砦を、影で後ろから崩すか、弓で撃ち勝つ",
+      "peak": "fort",
+      "base": {"name": "5種類を混ぜる", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "random", "win": [45, 60]},
+      "answers": [
+        {"name": "影の刺客で後ろから崩す（影多め）", "formation": ["guardian", "striker", "mage", "assassin", "dragon"], "strategy": "lean_assassin", "gap": [10, 25]},
+        {"name": "弓で撃ち勝つ（弓兵多め）", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_archer", "gap": [10, 25]},
+        {"name": "影の刺客を弓兵の代わりに入れて混ぜる", "formation": ["guardian", "striker", "mage", "assassin", "dragon"], "strategy": "random", "gap": [0, 20]}
+      ],
+      "traps": [
+        {"name": "壁を並べて待つ（守護者多め）", "formation": ["guardian", "striker", "mage", "archer", "dragon"], "strategy": "lean_guardian", "gap": [-40, -15]}
+      ],
+      "difficulty": {"easy": [75, 90], "hard": [5, 15]}
+    }
+  }
+}
