@@ -116,6 +116,8 @@ const RAGE_AFTER := 60.0
 const RAGE_STEP := 15.0
 # 石の巨人：殴った敵を押し返す距離（ボスは 1/3）
 const GOLEM_KNOCK := 26.0
+# 前衛が、持ち場からの距離に関係なく戦う、目の前の敵との間合い
+const FRONT_REACH := 30.0
 # 影の刺客：攻撃してから この秒数がたつと、また敵から見えなくなる（狙われない。範囲攻撃には当たる）。
 # 前は射手の群れに一人で走り込み、射手全員から真っ先に撃たれて 9割が倒れていた（2026-12-20）
 # ボット「普通」・ふつう・60ゲーム（剣士の代わりではなく弓兵の代わり）：勝率 71% → 81%、1体のダメージ 567 → 706
@@ -1745,6 +1747,10 @@ func _update_unit(u: Dictionary, foes: Array, delta: float, is_ally: bool) -> St
 		return _priest(u, delta)
 	var target: Dictionary = _pick_target(u, foes, is_ally)
 	if target.is_empty():
+		# 前衛は、敵を倒したあと持ち場へ帰らず、その場で次の敵を待つ（1体倒すたびに行ったり来たりしていた）。
+		# 持ち場へ戻るのは、ウェーブが終わってから。影の刺客だけは、敵の奥に取り残されないように戻る
+		if is_ally and String(u["row"]) == "front" and String(u["role"]) != "assassin":
+			return "idle"
 		var dest: Vector2 = u["home"] if is_ally else Vector2(pos.x, ENEMY_STOP_Y)
 		u["pos"] = pos.move_toward(dest, speed * delta)
 		return "idle"
@@ -1830,6 +1836,9 @@ func _pick_target(u: Dictionary, foes: Array, is_ally: bool) -> Dictionary:
 		# ことで、敵が陣地に迫っていても向かわなかった
 		var home: Vector2 = u["home"]
 		var near: float = absf(fp.y - home.y) if is_ally else d
+		# 前に残っている前衛は、すぐ目の前の敵なら持ち場から遠くても戦う（殴られるだけにならないように）
+		if is_ally and String(u["row"]) == "front" and d <= FRONT_REACH + float(u["radius"]) + float(f["radius"]):
+			near = 0.0
 		if not is_ally and bool(f["taunt"]):
 			d -= 70.0  # 守護者は狙われやすい
 		if d < best_d and near < aggro:

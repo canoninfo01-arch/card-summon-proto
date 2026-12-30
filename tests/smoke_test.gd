@@ -170,5 +170,20 @@ func _process(_delta: float) -> bool:
 	if String(main.get("phase")) == "battle":
 		push_error("影の刺客だけの戦闘が終わらない")
 		ok = false
+	# 剣士は、敵を倒したあと持ち場へ帰らず、その場で次を待つ（1体倒すたびに行ったり来たりしていた）。目の前の敵とは戦う
+	main.call("_new_game")
+	main.set("phase", "battle")
+	var sw: Dictionary = main.call("_make_ally", "striker", 1.0)
+	sw["home"] = Vector2(195, 610)
+	sw["pos"] = Vector2(195, 420)
+	main.call("_update_unit", sw, [], 1.0, true)
+	var stayed: bool = (sw["pos"] as Vector2).is_equal_approx(Vector2(195, 420))
+	var foe: Dictionary = main.call("_make_enemy", "swarm")
+	foe["pos"] = Vector2(195, 385)
+	var fights: bool = String(main.call("_update_unit", sw, [foe], 1.0 / 30.0, true)) != "idle"
+	print("striker stays=%s fights=%s" % [stayed, fights])
+	if not stayed or not fights:
+		push_error("剣士が、倒したあと持ち場へ帰ってしまう・目の前の敵と戦わない")
+		ok = false
 	quit(0 if ok else 1)
 	return false
