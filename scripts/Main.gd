@@ -127,6 +127,9 @@ const BOMB_MULT := 20.0
 const ICE_TIME := 2.0
 const ICE_SLOW := 0.65
 
+# 影の刺客に慌てさせられた敵が受けるダメージの倍率（影が作った隙を、ほかの仲間が突ける）
+const PANIC_HURT := 1.5
+
 const ENEMIES := {
 	"swarm": {"letter": "鬼", "color": Color(1.0, 0.4, 0.35), "hp": 28.0, "atk": 5.0, "range": 6.0, "speed": 55.0, "cd": 0.8, "splash": 0.0, "radius": 9.0, "base_dmg": 1},
 	# armor：遠距離攻撃（矢・魔法・竜の息）で受けるダメージの倍率。重装には前衛が要る、というじゃんけんを作るため
@@ -152,7 +155,7 @@ const BOSS_NAMES := {"boss": "大鬼", "general": "弓の将軍"}
 # panic は、影の刺客がこの距離まで近づくと、遠くから撃つ敵が慌てて撃てなくなる（書いていないステージでは起きない）
 const STAGES := {
 	1: {"name": "鬼の野原", "waves": ["swarm", "tank", "shooter", "charge", "mixed"], "boss": "boss"},
-	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm", "mixed"], "fixed": {4: "fort", 7: "fort"}, "panic": 110.0, "boss": "general"},
+	2: {"name": "射手の砦", "waves": ["shooter", "charge", "swarm"], "fixed": {4: "fort", 7: "fort"}, "panic": 110.0, "boss": "general"},
 }
 
 # 砦の守り：弩兵と射手の数（それぞれ）と、前に出る鬼の数
@@ -2086,6 +2089,8 @@ func _damage(src: Dictionary, f: Dictionary, dmg: float) -> void:
 		return
 	if float(src["range"]) > 40.0 and int(f["side"]) == 1:
 		dmg *= float(f.get("armor_now", ENEMIES[f["role"]].get("armor", 1.0)))
+	if int(f["side"]) == 1 and _panicked(f):
+		dmg *= PANIC_HURT
 	var dealt: float = minf(dmg, float(f["hp"]))
 	f["hp"] = float(f["hp"]) - dmg
 	f["flash"] = 0.1
