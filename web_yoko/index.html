@@ -37,6 +37,7 @@ const ENEMIES = {
   boss: { letter: '鬼', color: '#cc2673', hp: 1700, atk: 30, range: 8, speed: 22, cd: 1.2, splash: 30, radius: 28, armor: 0.8 },
   shooter: { letter: '射', color: '#ff8cbf', hp: 45, atk: 9, range: 150, speed: 40, cd: 1.2, splash: 0, radius: 10 },
 };
+const SWING = 0.34;  // 武器を振る動きの長さ（秒）
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -61,7 +62,7 @@ class Game {
   join(role) { this.allies.push(this.make(CARDS[role], role, 0, this.rf(-80, -20), this.rf(TOP, BOTTOM), 1.2 * (CARDS[role].unlock || 1))); }
   make(c, role, side, x, y, m) {
     return { ...c, id: ++this.id, role, side, x, y, hx: x, hy: y, hp: c.hp * m, max: c.hp * m, atk: c.atk * m, cdMax: c.cd, cd: 0,
-      armor: c.armor || 1, flash: 0, target: null, think: 0, pushed: 0, fighting: false };
+      armor: c.armor || 1, flash: 0, target: null, think: 0, pushed: 0, fighting: false, swing: 0, hit: 0, walk: this.id * 1.7, go: 0, lx: x, ly: y };
   }
   arrange() {
     for (const row in HOME_X) {
@@ -156,18 +157,19 @@ class Game {
   }
   attack(u, t, foes) {
     let dmg = u.atk;
+    u.swing = SWING;
     if (u.side === 1 && this.battleT > RAGE_AFTER) dmg *= 2 ** ((this.battleT - RAGE_AFTER) / RAGE_STEP);
-    if (u.range > 40) this.fx.push({ type: 'shot', x: u.x, y: u.y, x2: t.x, y2: t.y, ttl: 0.15, max: 0.15, color: u.color });
+    if (u.range > 40) this.fx.push({ type: 'shot', by: u.role, x: u.x, y: u.y, x2: t.x, y2: t.y, ttl: 0.2, max: 0.2, color: u.color });
     if (u.splash) {
-      this.fx.push({ type: 'ring', x: t.x, y: t.y, r: u.splash, ttl: 0.25, max: 0.25, color: u.color });
+      this.fx.push({ type: 'ring', x: t.x, y: t.y, r: u.splash, ttl: 0.45, max: 0.45, wait: u.range > 40 ? 0.2 : 0.1, color: u.color });
       const c = { x: t.x, y: t.y };
       for (const f of foes) if (dist(f, c) <= u.splash) this.hurt(u, f, dmg);
     } else this.hurt(u, t, dmg);
   }
   hurt(u, f, dmg) {
     if (f.hp <= 0) return;
-    f.hp -= u.range > 40 ? dmg * f.armor : dmg; f.flash = 0.1;
-    if (f.hp <= 0) this.fx.push({ type: 'burst', x: f.x, y: f.y, ttl: 0.35, max: 0.35, color: f.color });
+    f.hp -= u.range > 40 ? dmg * f.armor : dmg; f.flash = 0.1; f.hit = 0.2;
+    if (f.hp <= 0) this.fx.push({ type: 'fall', u: f, x: f.x, y: f.y, ttl: 0.7, max: 0.7, color: f.color });
   }
   // 重なりは、上下だけ・少しずつほどく。戦っている者は動かさない
   spread(l) {
@@ -203,30 +205,100 @@ else {
   });
   const text = (s, x, y, size, col = '#fff', al = 'left') => { g.font = `${size}px "Hiragino Sans","Noto Sans JP",sans-serif`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
   const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(r, 0), 0, 7); g.fillStyle = c; g.fill(); };
-  const unit = (u) => {
-    disc(u.x, u.y + u.radius * 0.75, u.radius * 0.85, '#0004'); disc(u.x, u.y, u.radius, u.flash > 0 ? '#fff' : u.color);
-    g.lineWidth = 1.8; g.strokeStyle = u.side ? '#590000' : '#ffffffd9'; g.stroke();
-    text(u.letter, u.x, u.y + u.radius * 0.4, Math.round(u.radius * 1.15), '#000d', 'center');
-    const w = clamp(u.max / 8, 12, 46), y = u.y - u.radius - 7;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const line = (pts, w, c) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.lineWidth = w; g.strokeStyle = c; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(); };
+  const poly = (pts, c) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = c; g.fill(); };
+  const turn = (x, y, a, f) => { g.save(); g.translate(x, y); g.rotate(a); f(); g.restore(); };
+  // 振りの形：少し引いてから、すばやく振り抜き、ゆっくり戻る（-0.35 → 1 → 0）
+  const swingOf = (u) => { const p = 1 - u.swing / SWING; return u.swing <= 0 ? 0 : p < 0.25 ? -0.35 * p / 0.25 : p < 0.5 ? -0.35 + 1.35 * (p - 0.25) / 0.25 : 1 - (p - 0.5) / 0.5; };
+  const bow = (r, pull, c) => {
+    g.beginPath(); g.arc(r * 0.5, 0, r * 0.95, -1.25, 1.25); g.lineWidth = 2.4; g.strokeStyle = c; g.stroke();
+    const x = r * 0.8, h = r * 0.9, k = x - pull * r * 0.75;
+    line([[x, -h], [k, 0], [x, h]], 1, '#fff'); if (pull > 0.15) line([[k, 0], [k + r * 1.3, 0]], 1.6, '#ffe9b0');
+  };
+  // 武器：右向きで描く（敵は左右を裏返す）。k は振り（-0.35〜1）、pull は弓の引き（0〜1）
+  const WEAPON = {
+    guardian: (r, k) => { g.fillStyle = '#dcecff'; g.beginPath(); g.roundRect(r * (0.75 + k * 0.45), -r * 0.85, r * 0.42, r * 1.7, 4); g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#2d5fa8'; g.stroke(); },
+    striker: (r, k) => turn(r * 0.6, r * 0.1, -1.1 + k * 1.9, () => { line([[0, 0], [r * 1.7, 0]], 3.2, '#f4f7ff'); line([[r * 0.3, -4], [r * 0.3, 4]], 2.4, '#8a5a2b'); }),
+    assassin: (r, k) => { for (const q of [-1, 1]) turn(r * 0.6, q * r * 0.4, q * (0.9 - k * 1.5), () => poly([[0, -2], [r * 1.25, 0], [0, 2]], '#e8e8ff')); },
+    mage: (r, k, pull, t) => { const y = -r * 0.5 - k * r * 0.5; line([[r * 0.8, r * 0.9], [r * 1.05, y]], 2.6, '#8a5a2b'); disc(r * 1.05, y, r * (0.28 + 0.2 * Math.max(k, 0) + 0.12 * pull), '#e9c8ff'); },
+    archer: (r, k, pull) => bow(r, pull, '#c98d4a'), shooter: (r, k, pull) => bow(r, pull, '#c98d4a'),
+    swarm: (r, k) => turn(r * 0.6, 0, -1.2 + k * 2, () => line([[0, 0], [r * 1.15, 0]], 4, '#9c6a3a')),
+    tank: (r, k) => turn(r * 0.5, 0, -1.3 + k * 2.1, () => { line([[0, 0], [r * 1.2, 0]], 4, '#6b4a2a'); g.fillStyle = '#9aa0ad'; g.fillRect(r * 1.0, -r * 0.42, r * 0.5, r * 0.84); }),
+    charger: (r, k) => turn(r * 0.2, r * 0.15, 0, () => { const x = k * r * 0.9; line([[x, 0], [x + r * 1.7, 0]], 3, '#8a5a2b'); poly([[x + r * 1.7, -4], [x + r * 2.3, 0], [x + r * 1.7, 4]], '#f4f7ff'); }),
+    boss: (r, k) => turn(r * 0.5, 0, -1.5 + k * 2.3, () => { line([[0, 0], [r * 1.5, 0]], 11, '#6b4326'); for (const i of [0.8, 1.1, 1.4]) disc(r * i, -5, 2.6, '#ffe9b0'); }),
+  };
+  const HORN = { swarm: 0.45, boss: 0.6, charger: 0.35 };
+  const body = (u, pose) => {
+    const { r, k, pull, step, go, t } = pose, dir = u.side ? -1 : 1;
+    g.save(); g.scale(dir, 1);
+    // 足：進んでいる間だけ、交互に踏み出す
+    if (u.role !== 'dragon') for (const q of [0, Math.PI]) {
+      const c = Math.sin(step + q) * go; disc(c * r * 0.65 + (q ? -1 : 1) * r * 0.36, r * 1.12 - Math.max(0, Math.cos(step + q)) * go * r * 0.4, r * 0.33, u.side ? '#7a1f1f' : '#e8ecf7');
+    } else { // 竜は羽ばたく
+      const f = Math.sin(t * 7 + u.id) * 0.5;
+      for (const q of [-1, 1]) poly([[-r * 0.2, q * r * 0.3], [-r * 1.5, q * r * (1.0 + f)], [-r * 0.9, q * r * 0.35]], q < 0 ? '#e0a800' : '#f2bf1f');
+      line([[-r * 0.8, r * 0.3], [-r * 1.5, r * 0.45 + f * 5]], 4, '#e0a800');
+    }
+    g.restore();
+    disc(0, 0, r, u.flash > 0 ? '#fff' : u.color); g.lineWidth = 1.8; g.strokeStyle = u.side ? '#590000' : '#ffffffd9'; g.stroke();
+    if (HORN[u.role]) for (const q of [-1, 1]) poly([[q * r * 0.35, -r * 0.88], [q * r * 0.75, -r * 0.6], [q * r * 0.8, -r * (0.95 + HORN[u.role])]], '#ffe9b0');
+    text(u.letter, 0, r * 0.4, Math.round(r * 1.15), '#000d', 'center');
+    g.save(); g.scale(dir, 1);
+    if (u.role === 'dragon') { const o = Math.max(k, 0); poly([[r * 0.8, -r * 0.45], [r * 1.5, -r * (0.2 + o * 0.25)], [r * 0.95, 0]], '#ffe98a'); poly([[r * 0.95, 0], [r * 1.4, r * (0.05 + o * 0.35)], [r * 0.8, r * 0.4]], '#f2bf1f'); }
+    else WEAPON[u.role](r, k, pull, t);
+    g.restore();
+  };
+  const unit = (u, dt, t) => {
+    // 動いた距離で足を運ぶ
+    const mv = Math.hypot(u.x - u.lx, u.y - u.ly); u.lx = u.x; u.ly = u.y;
+    if (dt > 0) { u.walk += mv * 5.2 / u.radius; u.go += ((mv / dt > 8 ? 1 : 0) - u.go) * Math.min(1, dt * 10); u.swing = Math.max(0, u.swing - dt); u.hit = Math.max(0, u.hit - dt); }
+    const r = u.radius, dir = u.side ? -1 : 1, k = swingOf(u), far = u.range > 40;
+    const pull = u.fighting && u.swing <= 0 ? clamp(1 - u.cd / 0.5, 0, 1) : 0;
+    const lunge = (far ? -0.22 : 0.55) * k * r * dir, back = -(u.hit / 0.2) * (u.hp > 200 ? 1.5 : 4) * dir;
+    const hop = u.role === 'dragon' ? Math.sin(t * 7 + u.id) * 2.5 + 4 : Math.abs(Math.sin(u.walk)) * u.go * r * 0.28;
+    g.beginPath(); g.ellipse(u.x, u.y + r * 1.3, r * 0.95, r * 0.34, 0, 0, 7); g.fillStyle = '#0005'; g.fill();
+    g.save(); g.translate(u.x + lunge + back, u.y - hop); g.rotate((k * (far ? -0.08 : 0.2) + u.go * 0.1 - u.hit * 1.3) * dir);
+    const breathe = 1 + Math.sin(t * 3 + u.id) * 0.02; g.scale(1, breathe);
+    if (u.role === 'assassin' && u.go > 0.6) for (const q of [1, 2]) { g.globalAlpha = 0.22 / q; disc(-q * 8 * dir, 0, r, u.color); } g.globalAlpha = 1;
+    body(u, { r, k, pull, step: u.walk, go: u.go, t }); g.restore();
+    if (k > 0.3 && !far) { g.globalAlpha = (k - 0.3) * 0.9; g.beginPath(); const c = dir > 0 ? 0 : Math.PI; g.arc(u.x + lunge, u.y - hop, r * 1.75, c - 0.9, c + 0.8); g.lineWidth = Math.max(2.5, r * 0.22); g.strokeStyle = '#fff'; g.stroke(); g.globalAlpha = 1; }
+    if (u.hp >= u.max - 0.5) return;  // 満タンのときは出さない（動きが隠れるため）
+    const w = clamp(u.max / 8, 12, 46), y = u.y - r - 12;
     g.fillStyle = '#000b'; g.fillRect(u.x - w / 2, y, w, 4); g.fillStyle = u.side ? '#ff594d' : '#4dff73'; g.fillRect(u.x - w / 2, y, w * clamp(u.hp / u.max, 0, 1), 4);
   };
-  const draw = () => {
+  const effect = (f) => {
+    const a = clamp(f.ttl / f.max, 0, 1), p = 1 - a;
+    if (f.type === 'fall') { // 後ろへ飛ばされて、転がって消える
+      const u = f.u, d = u.side ? 1 : -1;
+      g.save(); g.globalAlpha = Math.min(1, a * 2); g.translate(f.x + d * 26 * (1 - (1 - p) ** 2), f.y - Math.sin(Math.min(p * 1.7, 1) * Math.PI) * 14); g.rotate(d * Math.min(p * 2.2, 1) * 1.5);
+      body(u, { r: u.radius * (1 - p * 0.25), k: 0, pull: 0, step: 0, go: 0, t: 0 }); g.restore();
+      for (let i = 0; i < 6; i++) { g.globalAlpha = a * 0.7; disc(f.x + Math.cos(i * 1.05) * p * 24, f.y + Math.sin(i * 1.05) * p * 15, 3.5 * a, f.color); }
+    } else if (f.type === 'shot') {
+      const x = f.x + (f.x2 - f.x) * p, bow = f.by === 'archer' || f.by === 'shooter', arc = bow ? Math.sin(p * Math.PI) * 12 : 0;
+      const y = f.y + (f.y2 - f.y) * p - arc, ang = Math.atan2(f.y2 - f.y - Math.cos(p * Math.PI) * (bow ? 30 : 0), f.x2 - f.x);
+      if (bow) turn(x, y, ang, () => { line([[-13, 0], [3, 0]], 2, f.color); poly([[2, -3.5], [9, 0], [2, 3.5]], '#fff'); });
+      else { const fire = f.by === 'dragon'; for (let i = 4; i >= 0; i--) { const q = Math.max(0, p - i * 0.07); g.globalAlpha = 0.9 - i * 0.17; disc(f.x + (f.x2 - f.x) * q, f.y + (f.y2 - f.y) * q, (fire ? 8 : 5.5) - i, i ? (fire ? '#ff7a1a' : f.color) : '#fff3c4'); } }
+    } else { // 着弾してから広がる爆発
+      const w = f.wait / f.max; if (p < w) return;
+      const q = (p - w) / (1 - w); g.globalAlpha = (1 - q) * 0.3; disc(f.x, f.y, f.r * Math.sqrt(q), f.color);
+      g.globalAlpha = 1 - q; g.beginPath(); g.arc(f.x, f.y, f.r * Math.sqrt(q), 0, 7); g.lineWidth = 3 * (1 - q) + 0.5; g.strokeStyle = f.color; g.stroke();
+    }
+  };
+  const draw = (dt, now) => {
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0c0e1a'; g.fillRect(0, 0, cv.width, cv.height);
     const k = view.dpr;
     if (view.rot) g.setTransform(0, k, -k, 0, view.w * k, 0); else g.setTransform(k, 0, 0, k, 0, 0);
     g.translate(view.ox, view.oy); g.scale(view.s, view.s);
+    const big = game.enemies.find((u) => u.role === 'boss' && u.swing > 0 && u.swing < SWING * 0.5);
     g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip();
-    g.fillStyle = '#171a33'; g.fillRect(0, 0, W, 62); g.fillStyle = '#263333'; g.fillRect(0, 62, W, H);
+    g.fillStyle = '#171a33'; g.fillRect(0, 0, W, 62); g.fillStyle = '#40584f'; g.fillRect(0, 62, W, H);
     g.strokeStyle = '#ffffff0a'; g.lineWidth = 3;
     for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(i * 140 + 40, 62); g.lineTo(i * 140 - 30, H); g.stroke(); }
-    [...game.allies, ...game.enemies].sort((a, b) => a.y - b.y).forEach(unit);
-    for (const f of game.fx) {
-      const a = clamp(f.ttl / f.max, 0, 1); g.globalAlpha = a; g.strokeStyle = f.color; g.lineWidth = 2;
-      if (f.type === 'shot') { g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(f.x2, f.y2); g.stroke(); }
-      else if (f.type === 'ring') { g.beginPath(); g.arc(f.x, f.y, f.r * (1.15 - 0.3 * a), 0, 7); g.stroke(); }
-      else disc(f.x, f.y, 16 * (1 - a) + 4, f.color);
-      g.globalAlpha = 1;
-    }
+    if (big && !calm) g.translate(0, Math.sin(now * 0.09) * big.swing * 14);  // 大鬼が打ち下ろすと、地面がゆれる
+    game.fx.filter((f) => f.type === 'fall').forEach((f) => { effect(f); g.globalAlpha = 1; });
+    [...game.allies, ...game.enemies].sort((a, b) => a.y - b.y).forEach((u) => unit(u, dt, now / 1000));
+    game.fx.filter((f) => f.type !== 'fall').forEach((f) => { effect(f); g.globalAlpha = 1; });
     const over = ['title', 'win', 'lose'].includes(game.phase);
     if (over) {
       g.fillStyle = '#0009'; g.fillRect(0, 0, W, H);
@@ -241,7 +313,7 @@ else {
     g.restore();
   };
   let last = 0;
-  const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; for (let i = 0; i < speed; i++) game.tick(dt); draw(); requestAnimationFrame(loop); };
+  const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; for (let i = 0; i < speed; i++) game.tick(dt); draw(dt * speed, now); requestAnimationFrame(loop); };
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
 </script>
