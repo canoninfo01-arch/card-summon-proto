@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>横型の試作</title>
-<meta name="claude:search" content="横型のカード召喚ゲームの試作。仲間が左から、敵が右から来て自動で戦う戦闘画面。最初から遊ぶか、36体の大人数で見るかを選べる。縦持ちのスマホでは画面を横に回して表示する。">
+<meta name="claude:search" content="横型でターン制のカード召喚ゲームの試作。描く番で図形をなぞって仲間を呼び、戦う番では隊列が自動で敵とぶつかる。8ウェーブを突破すれば勝ち、全滅したら終わり。縦持ちのスマホでは画面を横に回して表示する。">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <style>
 html,body{margin:0;height:100%;background:#0c0e1a;overflow:hidden;touch-action:none;color-scheme:dark}
@@ -11,15 +11,15 @@ canvas{display:block;width:100vw;height:100vh;height:100dvh;-webkit-user-select:
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="横型の戦闘画面"></canvas>
+<canvas id="c" aria-label="図形をなぞって仲間を呼び、敵と戦うゲーム"></canvas>
 <script>
-// 横型の試作の軽い版。scripts/Yoko.gd と同じ決まり・同じ数値（強さの表は scripts/Main.gd から写した）
+// 横型・ターン制の試作。描く番（時間制限なし）→ 戦う番（自動）→ 報酬 → 次の描く番。全滅で終わり
+// 強さの表・図形・採点は縦型（scripts/Main.gd・Shapes.gd）から写した。動きの決まりは scripts/Yoko.gd と同じ
 // 確認：node tests/yoko_web_test.js
 const W = 844, H = 390, TOP = 84, BOTTOM = 356, MAX_WAVE = 8;
 const HOME_X = { front: 250, mid: 175, back: 105 };
-const LEAD = 170, SIGHT = 420, LANE = 1.5, RETARGET = 0.6, JOIN = 7, GROWTH = 0.48, RAGE_AFTER = 60, RAGE_STEP = 15;
-const FIRST = ['guardian', 'striker', 'mage', 'archer', 'guardian', 'striker'];
-const JOIN_ROLES = ['guardian', 'guardian', 'striker', 'striker', 'mage', 'archer', 'archer', 'dragon', 'assassin'];
+const LEAD = 170, SIGHT = 420, LANE = 1.5, RETARGET = 0.6, GROWTH = 0.57, RAGE_AFTER = 60, RAGE_STEP = 15;
+const FIRST = ['guardian', 'striker', 'archer'];
 const WAVES = ['swarm', 'swarm', 'shooter', 'charge', 'tank', 'mixed', 'shooter', 'boss'];
 const WAVE_NAMES = { swarm: '群れ', shooter: '射手', charge: '突撃', tank: '重装', mixed: '混成', boss: '大鬼' };
 const CARDS = {
@@ -37,32 +37,108 @@ const ENEMIES = {
   boss: { letter: '鬼', color: '#cc2673', hp: 1700, atk: 30, range: 8, speed: 22, cd: 1.2, splash: 30, radius: 28, armor: 0.8 },
   shooter: { letter: '射', color: '#ff8cbf', hp: 45, atk: 9, range: 150, speed: 40, cd: 1.2, splash: 0, radius: 10 },
 };
+// 描く番：魔力のぶんだけ描ける。余りは次の番へ持ち越す
+const INCOME = [8, 10, 12, 14, 15, 16, 17, 18];
+const HAND = ['guardian', 'striker', 'mage', 'archer', 'dragon', 'assassin'];
+const PRICE = { guardian: 2, striker: 2, mage: 2, archer: 2, dragon: 5, assassin: 2 };
+const NAME = { guardian: '守護者', striker: '剣士', mage: '魔導士', archer: '弓兵', dragon: '竜', assassin: '影の刺客' };
+const HINT = { swarm: ['弱い鬼が大量に来る', '魔・竜が得意'], shooter: ['遠くから撃ってくる', '弓・影が得意'], charge: ['速い敵が後ろを狙う', '守で止める'],
+  tank: ['硬い。矢と魔法は半分', '剣・影が得意'], mixed: ['全部まとめて来る', 'かたよると危ない'], boss: ['ボスと射手', '総力戦'] };
+const MIN_COVER = 0.6, FAIL_Q = 0.5, PERFECT_Q = 0.85, GOLD_CHANCE = 0.25, GOLD_MULT = 1.5, TOL = 22 / 115;
+const REWARDS = {
+  drill: { n: '剣士の鍛錬', d: ['剣士の', 'HP +40%', '足の速さ +20%'], max: 2 }, book: { n: '大魔導の書', d: ['魔導士の', '攻撃 +30%', '範囲 +50%'], max: 1 },
+  wall: { n: '大きな盾', d: ['守護者の', 'HP +40%'], max: 2 }, aura: { n: '盾の加護', d: ['守護者がいる間', '弓兵と魔導士の', '攻撃 +40%'], max: 1 },
+  pact: { n: '竜の血の契約', d: ['竜の攻撃とHP 1.5倍', 'ただし竜以外の', '攻撃 -10%'], max: 1 }, blade: { n: '毒の刃', d: ['影の刺客の', '攻撃 +40%'], max: 1 },
+  mana: { n: '魔力の泉', d: ['毎ターンの', '魔力 +2'], max: 2 }, spring: { n: '癒やしの泉', d: ['仲間全員を', '全回復する'], max: 9 }, bless: { n: '完璧の祝福', d: ['「完璧！」で描くと', 'ときどき', 'もう1体出る'], max: 1 },
+};
+const circle = [...Array(33)].map((_, i) => [Math.cos(i / 32 * Math.PI * 2 - Math.PI / 2) * 0.9, Math.sin(i / 32 * Math.PI * 2 - Math.PI / 2) * 0.9]);
+const star = [...Array(6)].map((_, i) => { const t = -Math.PI / 2 + Math.PI * 2 * ((i * 2) % 5) / 5; return [Math.cos(t), Math.sin(t)]; });
+const moon = [...Array(41)].map((_, i) => { const t = i <= 20 ? Math.PI / 2 + Math.PI * i / 20 : 3 * Math.PI / 2 - Math.PI * (i - 20) / 20; return [Math.cos(t) * (i <= 20 ? 0.95 : 0.35), -Math.sin(t) * 0.95]; });
+const SHAPE = {
+  guardian: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8], [-0.8, -0.8]], striker: [[0, -1], [0.92, 0.75], [-0.92, 0.75], [0, -1]],
+  mage: circle, archer: [[-0.25, -1], [0.55, -0.25], [-0.45, 0.2], [0.35, 1]], dragon: star, assassin: moon,
+};
+// 折れ線を、ほぼ同じ間隔の点に分ける（指が速くて点がまばらでも、線として採点する）
+const sample = (pts, gap) => {
+  const out = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x, y] = pts[i], [X, Y] = pts[i + 1], n = Math.max(1, Math.floor(Math.hypot(X - x, Y - y) / gap));
+    for (let k = 0; k < n; k++) out.push([x + (X - x) * k / n, y + (Y - y) * k / n]);
+  }
+  if (pts.length) out.push(pts[pts.length - 1]);
+  return out;
+};
+const GUIDE = Object.fromEntries(Object.entries(SHAPE).map(([k, v]) => [k, sample(v, 0.07)]));
+// 正確さ＝描き切れた割合 × はみ出さなかった割合の2乗（線は半径1の座標で渡す）
+const score = (trace, role) => {
+  const t = sample(trace, 0.05), g = GUIDE[role], near = (p, l) => l.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < TOL);
+  if (t.length < 4) return { cover: 0, q: 0 };
+  const cover = g.filter((p) => near(p, t)).length / g.length, pre = t.filter((p) => near(p, g)).length / t.length;
+  return { cover, q: cover * pre * pre };
+};
 const SWING = 0.34;  // 武器を振る動きの長さ（秒）
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 class Game {
-  constructor(rnd = Math.random) {
-    this.rnd = rnd; this.phase = 'title'; this.wave = 0; this.allies = []; this.enemies = []; this.queue = []; this.fx = [];
+  constructor(rnd = Math.random, say = () => {}) {
+    this.rnd = rnd; this.say = say; this.mods = {}; this.energy = 0; this.offer = []; this.phase = 'title'; this.wave = 0; this.allies = []; this.enemies = []; this.queue = []; this.fx = [];
     this.id = 0; this.battleT = 0; this.spawnT = 0; this.wait = 0; this.backLine = -1;
   }
   rf(a, b) { return a + this.rnd() * (b - a); }
   start(crowd) {
-    this.allies = []; this.enemies = []; this.fx = []; this.wave = crowd ? 5 : 0;
+    this.allies = []; this.enemies = []; this.fx = []; this.mods = {}; this.energy = 0; this.wave = crowd ? 5 : 0;
     const mix = ['guardian', 'striker', 'mage', 'archer', 'dragon', 'assassin', 'guardian', 'striker', 'archer'];
-    if (crowd) for (let i = 0; i < 36; i++) this.join(mix[i % 9]);
-    else FIRST.forEach((r) => this.join(r));
-    this.nextWave(false);
+    if (crowd) for (let i = 0; i < 36; i++) this.join(mix[i % 9], 1.2);
+    else FIRST.forEach((r) => this.join(r, 1.2));
+    this.nextWave();
   }
-  nextWave(join) {
-    this.wave++;
-    if (join) for (let i = 0; i < JOIN; i++) this.join(JOIN_ROLES[Math.floor(this.rnd() * JOIN_ROLES.length)]);
-    this.arrange(); this.phase = 'ready'; this.wait = 1.8;
+  // 描く番を始める
+  nextWave() { this.wave++; this.energy += this.income(); this.arrange(); this.phase = 'draw'; }
+  income() { return INCOME[this.wave - 1] + 2 * (this.mods.mana || 0); }
+  join(role, m, gold) {
+    const u = this.make(CARDS[role], role, 0, this.rf(-80, -20), this.rf(TOP, BOTTOM), m * (CARDS[role].unlock || 1) * (gold ? GOLD_MULT : 1));
+    for (const id in this.mods) for (let i = 0; i < this.mods[id]; i++) this.buff(u, id);
+    if (gold) { u.gold = true; u.radius *= 1.2; }
+    this.allies.push(u); return u;
   }
-  join(role) { this.allies.push(this.make(CARDS[role], role, 0, this.rf(-80, -20), this.rf(TOP, BOTTOM), 1.2 * (CARDS[role].unlock || 1))); }
+  buff(u, id) {
+    const hp = (k) => { u.hp *= k; u.max *= k; };
+    if (id === 'drill' && u.role === 'striker') { hp(1.4); u.speed *= 1.2; }
+    if (id === 'book' && u.role === 'mage') { u.atk *= 1.3; u.splash *= 1.5; }
+    if (id === 'wall' && u.role === 'guardian') hp(1.4);
+    if (id === 'blade' && u.role === 'assassin') u.atk *= 1.4;
+    if (id === 'pact') { if (u.role === 'dragon') { hp(1.5); u.atk *= 1.5; } else u.atk *= 0.9; }
+  }
+  // 1枚描いた。描き切れていなければ魔力は減らない
+  cast(role, trace) {
+    if (this.phase !== 'draw' || this.energy < PRICE[role]) return null;
+    const { cover, q } = score(trace, role);
+    if (cover < MIN_COVER) { this.say('miss'); return { miss: true, q: cover }; }
+    this.energy -= PRICE[role];
+    const perfect = q >= PERFECT_Q, gold = perfect && this.rnd() < GOLD_CHANCE;
+    const m = role === 'dragon' ? (0.25 + 1.15 * q) * (perfect ? 1.2 : 1) : 0.35 + 0.95 * q, made = [this.join(role, m, gold)];
+    if (perfect && this.mods.bless && this.rnd() < 0.35) made.push(this.join(role, m, false));
+    this.arrange();
+    for (const u of made) { u.x = u.hx; u.y = u.hy; u.lx = u.x; u.ly = u.y; u.born = 0.45; }
+    this.say(gold ? 'gold' : perfect ? 'perfect' : q < FAIL_Q ? 'miss' : 'lap');
+    return { q, perfect, gold, n: made.length };
+  }
+  fight() {
+    if (this.phase !== 'draw') return;
+    this.phase = 'battle'; this.battleT = 0; this.spawnT = 0; this.queue = this.buildWave(WAVES[this.wave - 1], this.wave);
+    this.say(this.wave === MAX_WAVE ? 'boss' : 'battle');
+  }
+  pick(i) {
+    if (this.phase !== 'reward') return;
+    const id = this.offer[i]; this.say('reward');
+    if (id === 'spring') this.allies.forEach((u) => { u.hp = u.max; });
+    else { this.mods[id] = (this.mods[id] || 0) + 1; this.allies.forEach((u) => this.buff(u, id)); }
+    this.nextWave();
+  }
   make(c, role, side, x, y, m) {
     return { ...c, id: ++this.id, role, side, x, y, hx: x, hy: y, hp: c.hp * m, max: c.hp * m, atk: c.atk * m, cdMax: c.cd, cd: 0,
-      armor: c.armor || 1, flash: 0, target: null, think: 0, pushed: 0, fighting: false, swing: 0, hit: 0, walk: this.id * 1.7, go: 0, lx: x, ly: y };
+      armor: c.armor || 1, flash: 0, target: null, think: 0, pushed: 0, fighting: false, swing: 0, hit: 0, walk: this.id * 1.7, go: 0, lx: x, ly: y, born: 0 };
   }
   arrange() {
     for (const row in HOME_X) {
@@ -85,15 +161,16 @@ class Game {
     return q;
   }
   tick(dt) {
-    if (this.phase === 'ready' || this.phase === 'clear') {
+    if (['draw', 'clear', 'reward'].includes(this.phase)) {
       for (const u of this.allies) {
         const d = Math.hypot(u.hx - u.x, u.hy - u.y), s = Math.min(d, 260 * dt);
         if (d > 0) { u.x += (u.hx - u.x) / d * s; u.y += (u.hy - u.y) / d * s; }
       }
       this.wait -= dt;
-      if (this.wait <= 0) {
-        if (this.phase === 'clear') this.nextWave(true);
-        else { this.phase = 'battle'; this.battleT = 0; this.spawnT = 0; this.queue = this.buildWave(WAVES[this.wave - 1], this.wave); }
+      if (this.phase === 'clear' && this.wait <= 0) {
+        const pool = Object.keys(REWARDS).filter((id) => (this.mods[id] || 0) < REWARDS[id].max); this.offer = [];
+        while (this.offer.length < 3) this.offer.push(pool.splice(Math.floor(this.rnd() * pool.length), 1)[0]);
+        this.phase = 'reward';
       }
     } else if (this.phase === 'battle') this.step(dt);
     this.fx.forEach((f) => { f.ttl -= dt; });
@@ -108,15 +185,16 @@ class Game {
     }
     const rear = this.allies.filter((u) => u.row !== 'front');
     this.backLine = rear.length ? rear.reduce((s, u) => s + u.x, 0) / rear.length : -1;
+    this.aura = this.mods.aura && this.allies.some((u) => u.role === 'guardian');
     for (const u of this.allies) this.update(u, this.enemies, dt);
     for (const u of this.enemies) this.update(u, this.allies, dt);
     this.spread(this.allies); this.spread(this.enemies);
     this.allies = this.allies.filter((u) => u.hp > 0); this.enemies = this.enemies.filter((u) => u.hp > 0);
-    if (!this.allies.length) this.phase = 'lose';
+    if (!this.allies.length) { this.phase = 'lose'; this.say('lose'); }
     else if (!this.enemies.length && !this.queue.length) {
-      if (this.wave >= MAX_WAVE) { this.phase = 'win'; return; }
+      if (this.wave >= MAX_WAVE) { this.phase = 'win'; this.say('win'); return; }
       for (const u of this.allies) { u.hp += (u.max - u.hp) * 0.5; u.target = null; }
-      this.arrange(); this.phase = 'clear'; this.wait = 1.6;
+      this.arrange(); this.phase = 'clear'; this.wait = 1.4; this.say('clear');
     }
   }
   update(u, foes, dt) {
@@ -125,13 +203,13 @@ class Game {
     const reach = (t) => u.range + u.radius + t.radius;
     // 届いている相手は、倒すまで変えない。届いていないときだけ、ときどき選び直す
     if (!(u.target && u.target.hp > 0) || (u.think <= 0 && dist(u, u.target) > reach(u.target))) { u.target = this.choose(u, foes); u.think = RETARGET; }
-    const t = u.target, ally = u.side === 0;
+    const t = u.target, ally = u.side === 0, raid = u.role === 'assassin' && t && t.range > 40;  // 影の刺客は、射手を狙うときだけ隊列を離れる
     u.fighting = false;
     if (!t) { if (!ally) u.x -= u.speed * dt; return; }  // 仲間は戻らず、その場で次を待つ
     const d = dist(u, t);
     if (d <= reach(t)) { u.fighting = true; if (u.cd <= 0) { u.cd = u.cdMax; this.attack(u, t, foes); } return; }
     let sx = (t.x - u.x) / d * u.speed * dt, sy = (t.y - u.y) / d * u.speed * dt;
-    if (ally && u.row === 'front' && u.role !== 'assassin' && this.backLine >= 0 && sx > 0) {
+    if (ally && u.row === 'front' && !raid && this.backLine >= 0 && sx > 0) {
       sx = clamp(this.backLine + LEAD - u.x, 0, sx);  // 後ろの仲間を置いていかない
       if (sx <= 0.01) return;
     }
@@ -142,12 +220,14 @@ class Game {
   choose(u, foes) {
     const ally = u.side === 0;
     let best = null, bd = Infinity, sight = ally ? SIGHT : (u.x < 60 ? Infinity : Math.max(150, u.range + 50));
-    if (u.dive || (ally && u.role === 'assassin')) sight = 900;
+    if (u.dive) sight = 900;
+    const raider = ally && u.role === 'assassin' && foes.some((f) => f.hp > 0 && f.range > 40 && f.x <= W - 10);
+    if (raider) sight = 900;
     for (const f of foes) {
       if (f.hp <= 0 || (ally && f.x > W - 10)) continue;
       let d = dist(u, f);
       if (d > sight) continue;
-      if (ally && u.row === 'front' && u.role !== 'assassin') d += Math.abs(f.y - u.y) * LANE;
+      if (ally && u.row === 'front' && !raider) d += Math.abs(f.y - u.y) * LANE;
       if (ally && u.role === 'assassin' && f.range > 40) d -= 1000;
       if (!ally && f.taunt) d -= !u.dive || d > 90 ? 70 : 2000;
       if (u.dive && f.row !== 'front') d -= 1000;
@@ -158,6 +238,7 @@ class Game {
   attack(u, t, foes) {
     let dmg = u.atk;
     u.swing = SWING;
+    if (this.aura && u.side === 0 && (u.role === 'archer' || u.role === 'mage')) dmg *= 1.4;
     if (u.side === 1 && this.battleT > RAGE_AFTER) dmg *= 2 ** ((this.battleT - RAGE_AFTER) / RAGE_STEP);
     if (u.range > 40) this.fx.push({ type: 'shot', by: u.role, x: u.x, y: u.y, x2: t.x, y2: t.y, ttl: 0.2, max: 0.2, color: u.color });
     if (u.splash) {
@@ -169,6 +250,7 @@ class Game {
   hurt(u, f, dmg) {
     if (f.hp <= 0) return;
     f.hp -= u.range > 40 ? dmg * f.armor : dmg; f.flash = 0.1; f.hit = 0.2;
+    this.say(f.hp > 0 ? (f.side ? 'hit' : '') : f.side ? 'enemy_die' : 'ally_die');
     if (f.hp <= 0) this.fx.push({ type: 'fall', u: f, x: f.x, y: f.y, ttl: 0.7, max: 0.7, color: f.color });
   }
   // 重なりは、上下だけ・少しずつほどく。戦っている者は動かさない
@@ -183,13 +265,42 @@ class Game {
   }
 }
 
-if (typeof document === 'undefined') module.exports = { Game };
+if (typeof document === 'undefined') module.exports = { Game, GUIDE, HAND, PRICE, WAVES };
 else {
-  const cv = document.getElementById('c'), g = cv.getContext('2d'), game = new Game();
-  let speed = 1, view = { s: 1, ox: 0, oy: 0, rot: false };
-  const buttons = () => ['title', 'win', 'lose'].includes(game.phase)
-    ? [{ x: 212, y: 230, w: 200, h: 56, t: '最初から遊ぶ', f: () => game.start(false) }, { x: 432, y: 230, w: 200, h: 56, t: '大人数で見る（36体）', f: () => game.start(true) }]
-    : [{ x: 716, y: 8, w: 116, h: 46, t: 'はやさ ×' + speed, f: () => { speed = speed % 3 + 1; } }];
+  const cv = document.getElementById('c'), g = cv.getContext('2d');
+  // 音：縦型（scripts/Sfx.gd）と同じ、その場で合成する電子音。[始めHz, 終わりHz, 秒, 波, 大きさ]
+  const Q = 'square', S = 'sine', SOUND = {
+    lap: [[620, 760, 0.1, S, 0.5]], perfect: [[1047, 1047, 0.06, S, 0.45], [1319, 1319, 0.06, S, 0.45], [1568, 1568, 0.12, S, 0.45]],
+    gold: [[1047, 1047, 0.05, Q, 0.3], [1319, 1319, 0.05, Q, 0.3], [1568, 1568, 0.05, Q, 0.3], [2093, 2093, 0.22, S, 0.45]], miss: [[240, 150, 0.16, Q, 0.3]],
+    battle: [[110, 80, 0.3, 'sawtooth', 0.35]], boss: [[70, 55, 0.7, 'sawtooth', 0.5]], hit: [[180, 90, 0.03, Q, 0.1]], enemy_die: [[700, 250, 0.07, Q, 0.16]], ally_die: [[330, 140, 0.22, S, 0.35]],
+    clear: [[523, 523, 0.09, Q, 0.3], [659, 659, 0.09, Q, 0.3], [784, 784, 0.09, Q, 0.3], [1047, 1047, 0.25, S, 0.4]], reward: [[784, 1047, 0.15, S, 0.4]], tap: [[1200, 1200, 0.03, Q, 0.2]],
+    win: [[523, 523, 0.14, Q, 0.3], [659, 659, 0.14, Q, 0.3], [784, 784, 0.14, Q, 0.3], [1047, 1047, 0.5, S, 0.45]], lose: [[392, 392, 0.22, S, 0.4], [330, 330, 0.22, S, 0.4], [262, 200, 0.5, S, 0.4]],
+  };
+  const GAP = { hit: 0.07, enemy_die: 0.05, ally_die: 0.12 }, heard = {};
+  let audio = null, mute = false;
+  const say = (id) => {
+    if (!audio || mute || !SOUND[id]) return;
+    let t = audio.currentTime;
+    if (t - (heard[id] ?? -9) < (GAP[id] || 0)) return;
+    heard[id] = t;
+    for (const [a, b, len, wave, vol] of SOUND[id]) {
+      const o = audio.createOscillator(), v = audio.createGain(); o.type = wave;
+      o.frequency.setValueAtTime(a, t); o.frequency.linearRampToValueAtTime(b, t + len);
+      v.gain.setValueAtTime(vol * 0.3, t); v.gain.linearRampToValueAtTime(0, t + len); o.connect(v).connect(audio.destination); o.start(t); o.stop(t + len); t += len;
+    }
+  };
+  const game = new Game(Math.random, say); window.__game = game;  // __game は確認用
+  let card = 'guardian', trace = null, pen = null, pop = null, view = { s: 1, ox: 0, oy: 0, rot: false };
+  const PAD = { x: 575, y: 246, r: 104 };  // 描く場所（お手本の中心と大きさ）
+  const ended = () => ['title', 'win', 'lose'].includes(game.phase);
+  const buttons = () => {
+    const sound = { x: 772, y: 9, w: 62, h: 44, t: mute ? '音なし' : '音あり', size: 14, f: () => { mute = !mute; } };
+    if (ended()) return [{ x: 302, y: 236, w: 240, h: 64, t: game.phase === 'title' ? '始める' : 'もう一回', size: 22, main: true, f: () => { game.start(); card = 'guardian'; pop = null; } }, sound];
+    if (game.phase === 'reward') return game.offer.map((id, i) => ({ x: 117 + i * 210, y: 122, w: 190, h: 200, reward: REWARDS[id], f: () => game.pick(i) }));
+    if (game.phase !== 'draw') return [sound];
+    return [sound, ...HAND.map((id, i) => ({ x: 310 + i * 88, y: 70, w: 82, h: 58, card: id, f: () => { card = id; pop = null; say('tap'); } })),
+      { x: 714, y: 304, w: 118, h: 70, t: '戦う！', size: 24, main: true, f: () => { trace = null; game.fight(); } }];
+  };
   const fit = () => {
     const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     cv.width = w * dpr; cv.height = h * dpr;
@@ -197,12 +308,36 @@ else {
     view = { s, ox: (a - W * s) / 2, oy: (b - H * s) / 2, rot, w, h, dpr };
   };
   addEventListener('resize', fit); fit();
-  cv.addEventListener('pointerdown', (e) => {
+  const at = (e) => {
     const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-    const x = ((view.rot ? py : px) - view.ox) / view.s, y = ((view.rot ? view.w - px : py) - view.oy) / view.s;
-    const b = buttons().find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
-    if (b) b.f();
+    return [((view.rot ? py : px) - view.ox) / view.s, ((view.rot ? view.w - px : py) - view.oy) / view.s];
+  };
+  cv.addEventListener('pointerdown', (e) => {
+    try { audio ??= new AudioContext(); audio.resume(); } catch { /* 音が出せない環境でも遊べる */ }
+    if (pen !== null) return;  // 2本目の指は無視する
+    const [x, y] = at(e), b = buttons().find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
+    if (b) { b.f(); return; }
+    if (game.phase !== 'draw' || x < 420 || y < 132) return;
+    if (game.energy < PRICE[card]) { pop = { t: '魔力が足りない', c: '#ff998c', ttl: 1.4 }; say('miss'); return; }
+    pen = e.pointerId; trace = [[x, y]]; cv.setPointerCapture?.(e.pointerId);
   });
+  cv.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pen || !trace) return;
+    for (const k of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = at(k), l = trace[trace.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 2) trace.push(p); }
+  });
+  const lift = (e) => {
+    if (e.pointerId !== pen) return;
+    const t = trace; pen = null; trace = null;
+    if (e.type === 'pointercancel' || !t || t.length < 5) return;
+    const k = game.cast(card, t.map(([x, y]) => [(x - PAD.x) / PAD.r, (y - PAD.y) / PAD.r]));
+    if (!k) return;
+    const pc = Math.round(k.q * 100) + '%';
+    pop = k.miss ? { t: `描き切れていない（${pc}）`, c: '#c9c9d6' } : k.gold ? { t: `金色の召喚！ ${pc}`, c: '#ffd24d' } : k.perfect ? { t: `完璧！ ${pc}`, c: '#ffe66b' } : { t: `${k.q < FAIL_Q ? '弱い召喚' : '召喚！'} ${pc}`, c: '#dcecff' };
+    if (k.n > 1) pop.t += ' ×2体';
+    pop.ttl = 1.6;
+    if (game.energy < PRICE[card]) card = HAND.find((id) => PRICE[id] <= game.energy) || card;
+  };
+  cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
   const text = (s, x, y, size, col = '#fff', al = 'left') => { g.font = `${size}px "Hiragino Sans","Noto Sans JP",sans-serif`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
   const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(r, 0), 0, 7); g.fillStyle = c; g.fill(); };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -241,7 +376,7 @@ else {
       line([[-r * 0.8, r * 0.3], [-r * 1.5, r * 0.45 + f * 5]], 4, '#e0a800');
     }
     g.restore();
-    disc(0, 0, r, u.flash > 0 ? '#fff' : u.color); g.lineWidth = 1.8; g.strokeStyle = u.side ? '#590000' : '#ffffffd9'; g.stroke();
+    disc(0, 0, r, u.flash > 0 ? '#fff' : u.color); g.lineWidth = 1.8; g.strokeStyle = u.side ? '#590000' : u.gold ? '#ffc400' : '#ffffffd9'; if (u.gold) g.lineWidth = 4; g.stroke();
     if (HORN[u.role]) for (const q of [-1, 1]) poly([[q * r * 0.35, -r * 0.88], [q * r * 0.75, -r * 0.6], [q * r * 0.8, -r * (0.95 + HORN[u.role])]], '#ffe9b0');
     text(u.letter, 0, r * 0.4, Math.round(r * 1.15), '#000d', 'center');
     g.save(); g.scale(dir, 1);
@@ -255,10 +390,12 @@ else {
     if (dt > 0) { u.walk += mv * 5.2 / u.radius; u.go += ((mv / dt > 8 ? 1 : 0) - u.go) * Math.min(1, dt * 10); u.swing = Math.max(0, u.swing - dt); u.hit = Math.max(0, u.hit - dt); }
     const r = u.radius, dir = u.side ? -1 : 1, k = swingOf(u), far = u.range > 40;
     const pull = u.fighting && u.swing <= 0 ? clamp(1 - u.cd / 0.5, 0, 1) : 0;
+    u.born = Math.max(0, u.born - dt); const drop = (u.born / 0.45) ** 2 * 90;
+    if (u.born > 0) { const q = 1 - u.born / 0.45; g.globalAlpha = 1 - q; g.beginPath(); g.ellipse(u.x, u.y + r * 1.2, r * (1 + q * 2.2), r * (0.4 + q * 0.9), 0, 0, 7); g.lineWidth = 4; g.strokeStyle = u.gold ? '#ffd24d' : u.color; g.stroke(); g.globalAlpha = 1; }
     const lunge = (far ? -0.22 : 0.55) * k * r * dir, back = -(u.hit / 0.2) * (u.hp > 200 ? 1.5 : 4) * dir;
     const hop = u.role === 'dragon' ? Math.sin(t * 7 + u.id) * 2.5 + 4 : Math.abs(Math.sin(u.walk)) * u.go * r * 0.28;
     g.beginPath(); g.ellipse(u.x, u.y + r * 1.3, r * 0.95, r * 0.34, 0, 0, 7); g.fillStyle = '#0005'; g.fill();
-    g.save(); g.translate(u.x + lunge + back, u.y - hop); g.rotate((k * (far ? -0.08 : 0.2) + u.go * 0.1 - u.hit * 1.3) * dir);
+    g.save(); g.translate(u.x + lunge + back, u.y - hop - drop); g.rotate((k * (far ? -0.08 : 0.2) + u.go * 0.1 - u.hit * 1.3) * dir);
     const breathe = 1 + Math.sin(t * 3 + u.id) * 0.02; g.scale(1, breathe);
     if (u.role === 'assassin' && u.go > 0.6) for (const q of [1, 2]) { g.globalAlpha = 0.22 / q; disc(-q * 8 * dir, 0, r, u.color); } g.globalAlpha = 1;
     body(u, { r, k, pull, step: u.walk, go: u.go, t }); g.restore();
@@ -299,21 +436,53 @@ else {
     game.fx.filter((f) => f.type === 'fall').forEach((f) => { effect(f); g.globalAlpha = 1; });
     [...game.allies, ...game.enemies].sort((a, b) => a.y - b.y).forEach((u) => unit(u, dt, now / 1000));
     game.fx.filter((f) => f.type !== 'fall').forEach((f) => { effect(f); g.globalAlpha = 1; });
-    const over = ['title', 'win', 'lose'].includes(game.phase);
-    if (over) {
-      g.fillStyle = '#0009'; g.fillRect(0, 0, W, H);
-      text({ title: '横型の試作（戦闘だけ）', win: '8ウェーブ突破！', lose: `全滅… ウェーブ ${game.wave} まで` }[game.phase], W / 2, 130, 34, '#fff', 'center');
-      text(game.phase === 'title' ? '仲間は左から、敵は右から。全員やられたら終わり' : `仲間 ${game.allies.length}体`, W / 2, 176, 17, '#d9d9e6', 'center');
-    } else {
-      text(`ウェーブ ${game.wave}/${MAX_WAVE}  ${WAVE_NAMES[WAVES[game.wave - 1]]}`, 16, 38, 20);
-      text(`仲間 ${game.allies.length}体`, 300, 38, 20, '#80ffa6'); text(`敵 ${game.enemies.length + (game.phase === 'battle' ? game.queue.length : 0)}体`, 450, 38, 20, '#ff998c');
-      if (game.phase === 'clear') text(`ウェーブ ${game.wave} 突破！`, W / 2, 200, 30, '#fff', 'center');
+    const over = ended(), dim = over || game.phase === 'reward';
+    if (!over) {
+      text(`ウェーブ ${game.wave}/${MAX_WAVE}`, 16, 39, 20); text(`仲間 ${game.allies.length}体`, 170, 39, 20, '#80ffa6');
+      if (game.phase === 'battle') text(`敵 ${game.enemies.length + game.queue.length}体`, 300, 39, 20, '#ff998c');
+      if (game.phase === 'draw') drawTurn(dt, now);
+      if (game.phase === 'clear') text(`ウェーブ ${game.wave} 突破！`, W / 2, 200, 32, '#fff', 'center');
     }
-    for (const b of buttons()) { g.fillStyle = over ? '#3d6fd9' : '#2b3157'; g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.fill(); text(b.t, b.x + b.w / 2, b.y + b.h / 2 + 6, 17, '#fff', 'center'); }
+    if (dim) { g.fillStyle = '#080a16b8'; g.fillRect(0, 0, W, H); }
+    if (game.phase === 'reward') { text('報酬を1つ選ぶ', W / 2, 88, 26, '#fff', 'center'); text(`つぎの敵：${WAVE_NAMES[WAVES[game.wave]]}（${HINT[WAVES[game.wave]][1]}）`, W / 2, 354, 17, '#ffd9a8', 'center'); }
+    if (over) {
+      text({ title: 'なぞって召喚', win: '8ウェーブ突破！', lose: `全滅… ウェーブ ${game.wave} まで` }[game.phase], W / 2, 130, 38, '#fff', 'center');
+      text(game.phase === 'title' ? '図形をなぞって仲間を呼び、隊列で押し返す。全滅したら終わり' : game.phase === 'win' ? `仲間 ${game.allies.length}体が生き残った` : 'つぎの敵に合わせて、呼ぶ仲間を変えてみよう', W / 2, 182, 17, '#d9d9e6', 'center');
+    }
+    for (const b of buttons()) {
+      const on = b.card === card, poor = b.card && game.energy < PRICE[b.card];
+      g.globalAlpha = poor ? 0.4 : 1; g.fillStyle = b.main ? '#d9472b' : b.reward ? '#2f3a6b' : on ? '#4a5aa8' : '#2b3157'; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 8); g.fill();
+      if (on) { g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke(); }
+      const cx = b.x + b.w / 2;
+      if (b.card) {
+        const c = CARDS[b.card]; line(SHAPE[b.card].map(([x, y]) => [b.x + 20 + x * 13, b.y + 23 + y * 13]), 2.2, c.color);
+        text(c.letter, b.x + 50, b.y + 31, 22, '#fff', 'center'); text(PRICE[b.card], b.x + b.w - 7, b.y + 18, 14, '#8fe3ff', 'right'); text(NAME[b.card], cx, b.y + 51, 13, '#dfe3f5', 'center');
+      } else if (b.reward) { text(b.reward.n, cx, b.y + 44, 22, '#ffe28a', 'center'); b.reward.d.forEach((l, i) => text(l, cx, b.y + 92 + i * 28, 17, '#fff', 'center')); }
+      else text(b.t, cx, b.y + b.h / 2 + b.size * 0.36, b.size, '#fff', 'center');
+      g.globalAlpha = 1;
+    }
     g.restore();
   };
+  // 描く番の画面：左に隊列、右に描く場所
+  const drawTurn = (dt, now) => {
+    g.fillStyle = '#12152bd9'; g.fillRect(300, 62, W - 300, H - 62);
+    const kind = WAVES[game.wave - 1], col = CARDS[card].color, px = ([x, y]) => [PAD.x + x * PAD.r, PAD.y + y * PAD.r];
+    text(`つぎの敵：${WAVE_NAMES[kind]}`, 314, 160, 17, '#ffb3a8'); text(HINT[kind][0], 314, 184, 13, '#dfe3f5'); text(HINT[kind][1], 314, 204, 13, '#ffd9a8');
+    text('魔力', 714, 160, 15, '#8fe3ff'); text(game.energy, 752, 166, 30, '#8fe3ff');
+    for (let i = 0; i < Math.min(game.energy, 24); i++) { g.fillStyle = i < PRICE[card] ? '#fff' : '#3fb6e8'; g.fillRect(714 + (i % 8) * 14, 178 + Math.floor(i / 8) * 14, 10, 10); }
+    text('余りは次の番へ', 714, 290, 13, '#a9b0cc');
+    const ready = game.energy >= PRICE[card], path = SHAPE[card].map(px);
+    g.globalAlpha = ready ? 0.22 : 0.08; line(path, 30, col); g.globalAlpha = ready ? 1 : 0.3; line(path, 3, col); g.globalAlpha = 1;
+    if (ready && !trace) { // 描き始めの点と、なぞる向きの見本
+      const q = GUIDE[card], i = Math.floor(now / 1000 * 32) % (q.length + 14), [sx, sy] = path[0], [x, y] = px(q[Math.min(i, q.length - 1)]);
+      disc(sx, sy, 8, '#fff'); if (!calm && i < q.length) disc(x, y, 6, '#fff9');
+    }
+    if (trace && trace.length > 1) line(trace, 7, '#8ffbff');
+    if (!ready) text('「戦う！」を押そう', PAD.x, PAD.y + 6, 18, '#fff', 'center');
+    if (pop) { pop.ttl -= dt; if (pop.ttl <= 0) pop = null; else { g.globalAlpha = Math.min(1, pop.ttl * 2); g.fillStyle = '#000a'; g.beginPath(); g.roundRect(PAD.x - 110, 348, 220, 32, 8); g.fill(); text(pop.t, PAD.x, 370, 18, pop.c, 'center'); g.globalAlpha = 1; } }
+  };
   let last = 0;
-  const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; for (let i = 0; i < speed; i++) game.tick(dt); draw(dt * speed, now); requestAnimationFrame(loop); };
+  const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; game.tick(dt); draw(dt, now); requestAnimationFrame(loop); };
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
 </script>
