@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>横型の試作</title>
-<meta name="claude:search" content="横型でターン制のカード召喚ゲームの試作。描く番で図形をなぞって仲間を呼び、戦う番では隊列が自動で敵とぶつかる。8ウェーブを突破すれば勝ち、全滅したら終わり。縦持ちのスマホでは画面を横に回して表示する。">
+<meta name="claude:search" content="横型でターン制のカード召喚ゲームの試作。お店で仲間のカードを買い、制限時間内に図形をなぞって呼び、隊列が自動で敵とぶつかる。8ウェーブを突破すれば勝ち、全滅したら終わり。縦持ちのスマホでは画面を横に回して表示する。">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <style>
 html,body{margin:0;height:100%;background:#0c0e1a;overflow:hidden;touch-action:none;color-scheme:dark}
@@ -13,12 +13,12 @@ canvas{display:block;width:100vw;height:100vh;height:100dvh;-webkit-user-select:
 <body>
 <canvas id="c" aria-label="図形をなぞって仲間を呼び、敵と戦うゲーム"></canvas>
 <script>
-// 横型・ターン制の試作。描く番（時間制限なし）→ 戦う番（自動）→ 報酬 → 次の描く番。全滅で終わり
-// 強さの表・図形・採点は縦型（scripts/Main.gd・Shapes.gd）から写した。動きの決まりは scripts/Yoko.gd と同じ
+// 横型・ターン制の試作。お店で買う → 制限時間内に買った順に描く → 戦う（自動）→ 報酬 → 次のお店。全滅で終わり
+// 強さの表・図形・採点・お店の決まりは縦型（scripts/Main.gd・Shapes.gd）から写した。動きの決まりは scripts/Yoko.gd と同じ
 // 確認：node tests/yoko_web_test.js
 const W = 844, H = 390, TOP = 84, BOTTOM = 356, MAX_WAVE = 8;
 const HOME_X = { front: 250, mid: 175, back: 105 };
-const LEAD = 170, SIGHT = 420, LANE = 1.5, RETARGET = 0.6, GROWTH = 0.57, RAGE_AFTER = 60, RAGE_STEP = 15;
+const LEAD = 170, SIGHT = 420, LANE = 1.5, RETARGET = 0.6, GROWTH = 0.41, RAGE_AFTER = 60, RAGE_STEP = 15;
 const FIRST = ['guardian', 'striker', 'archer'];
 const WAVES = ['swarm', 'swarm', 'shooter', 'charge', 'tank', 'mixed', 'shooter', 'boss'];
 const WAVE_NAMES = { swarm: '群れ', shooter: '射手', charge: '突撃', tank: '重装', mixed: '混成', boss: '大鬼' };
@@ -37,7 +37,15 @@ const ENEMIES = {
   boss: { letter: '鬼', color: '#cc2673', hp: 1700, atk: 30, range: 8, speed: 22, cd: 1.2, splash: 30, radius: 28, armor: 0.8 },
   shooter: { letter: '射', color: '#ff8cbf', hp: 45, atk: 9, range: 150, speed: 40, cd: 1.2, splash: 0, radius: 10 },
 };
-// 描く番：魔力のぶんだけ描ける。余りは次の番へ持ち越す
+// お店：コインで買った順に描く。余りは持ち越し、5枚ごとに利子 +1（最大 +2）
+const DRAW_TIME = 7, INTEREST_MAX = 2, REROLL_COST = 2, TRAIN_STEP = 0.2, FINE_MULT = 1.3;
+const DECK = ['guardian', 'guardian', 'guardian', 'striker', 'striker', 'mage', 'mage', 'archer', 'archer', 'assassin', 'assassin', 'dragon'];
+const SHOPS = {
+  normal: { n: 'いつもの店', d: '', w: 55, size: 5, stock: 2, price: 0 }, bargain: { n: '掘り出し市', d: '全部 1コイン安い！', w: 14, size: 5, stock: 2, price: -1 },
+  master: { n: '名匠の店', d: '上物（1.3倍）。少し高い', w: 10, size: 4, stock: 2, price: 1, fine: true }, dragon: { n: '竜の巣', d: '竜が安い！', w: 8, size: 5, stock: 2, price: 0, nest: true },
+  poor: { n: '品薄の店', d: '品が少なく、割高…', w: 13, size: 3, stock: 1, price: 1 },
+};
+const GOODS = { sand: { price: 2, max: 2 }, train: { price: 4, max: 1 }, heal: { price: 2, max: 1 } };
 const INCOME = [8, 10, 12, 14, 15, 16, 17, 18];
 const HAND = ['guardian', 'striker', 'mage', 'archer', 'dragon', 'assassin'];
 const PRICE = { guardian: 2, striker: 2, mage: 2, archer: 2, dragon: 5, assassin: 2 };
@@ -49,7 +57,7 @@ const REWARDS = {
   drill: { n: '剣士の鍛錬', d: ['剣士の', 'HP +40%', '足の速さ +20%'], max: 2 }, book: { n: '大魔導の書', d: ['魔導士の', '攻撃 +30%', '範囲 +50%'], max: 1 },
   wall: { n: '大きな盾', d: ['守護者の', 'HP +40%'], max: 2 }, aura: { n: '盾の加護', d: ['守護者がいる間', '弓兵と魔導士の', '攻撃 +40%'], max: 1 },
   pact: { n: '竜の血の契約', d: ['竜の攻撃とHP 1.5倍', 'ただし竜以外の', '攻撃 -10%'], max: 1 }, blade: { n: '毒の刃', d: ['影の刺客の', '攻撃 +40%'], max: 1 },
-  mana: { n: '魔力の泉', d: ['毎ターンの', '魔力 +2'], max: 2 }, spring: { n: '癒やしの泉', d: ['仲間全員を', '全回復する'], max: 9 }, bless: { n: '完璧の祝福', d: ['「完璧！」で描くと', 'ときどき', 'もう1体出る'], max: 1 },
+  coin: { n: '商売上手', d: ['毎ウェーブの', 'コイン +2'], max: 2 }, sand: { n: '時の砂', d: ['描ける時間', '+1.5秒'], max: 2 }, spring: { n: '癒やしの泉', d: ['仲間全員を', '全回復する'], max: 9 }, bless: { n: '完璧の祝福', d: ['「完璧！」で描くと', 'ときどき', 'もう1体出る'], max: 1 },
 };
 const circle = [...Array(33)].map((_, i) => [Math.cos(i / 32 * Math.PI * 2 - Math.PI / 2) * 0.9, Math.sin(i / 32 * Math.PI * 2 - Math.PI / 2) * 0.9]);
 const star = [...Array(6)].map((_, i) => { const t = -Math.PI / 2 + Math.PI * 2 * ((i * 2) % 5) / 5; return [Math.cos(t), Math.sin(t)]; });
@@ -82,20 +90,70 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 class Game {
   constructor(rnd = Math.random, say = () => {}) {
-    this.rnd = rnd; this.say = say; this.mods = {}; this.energy = 0; this.offer = []; this.phase = 'title'; this.wave = 0; this.allies = []; this.enemies = []; this.queue = []; this.fx = [];
+    this.rnd = rnd; this.say = say; this.mods = {}; this.train = {}; this.coins = 0; this.offer = []; this.flush = () => {}; this.phase = 'title'; this.wave = 0; this.allies = []; this.enemies = []; this.queue = []; this.fx = [];
     this.id = 0; this.battleT = 0; this.spawnT = 0; this.wait = 0; this.backLine = -1;
   }
   rf(a, b) { return a + this.rnd() * (b - a); }
   start(crowd) {
-    this.allies = []; this.enemies = []; this.fx = []; this.mods = {}; this.energy = 0; this.wave = crowd ? 5 : 0;
+    this.allies = []; this.enemies = []; this.fx = []; this.mods = {}; this.train = {}; this.coins = 0; this.wave = crowd ? 5 : 0;
     const mix = ['guardian', 'striker', 'mage', 'archer', 'dragon', 'assassin', 'guardian', 'striker', 'archer'];
     if (crowd) for (let i = 0; i < 36; i++) this.join(mix[i % 9], 1.2);
     else FIRST.forEach((r) => this.join(r, 1.2));
     this.nextWave();
   }
-  // 描く番を始める
-  nextWave() { this.wave++; this.energy += this.income(); this.arrange(); this.phase = 'draw'; }
-  income() { return INCOME[this.wave - 1] + 2 * (this.mods.mana || 0); }
+  // ---- お店
+  nextWave() {
+    this.wave++; this.arrange(); this.phase = 'shop';
+    this.interest = Math.min(INTEREST_MAX, Math.floor(this.coins / 5)); this.income = INCOME[this.wave - 1] + 2 * (this.mods.coin || 0);
+    this.coins += this.income + this.interest;
+    this.rerolls = 0; this.queue2 = []; this.log = []; this.got = { sand: 0, train: 0, heal: 0 }; this.trainRole = HAND[Math.floor(this.rnd() * HAND.length)];
+    let k = this.rnd() * 100; this.shop = Object.keys(SHOPS).find((id) => (k -= SHOPS[id].w) < 0) || 'normal';
+    this.stock();
+  }
+  stock() {
+    const sh = SHOPS[this.shop]; this.shelf = sh.nest ? [{ id: 'dragon', price: 4, left: sh.stock }] : [];
+    while (this.shelf.length < sh.size) {
+      const id = DECK[Math.floor(this.rnd() * DECK.length)];
+      if (id === 'dragon' && sh.nest) continue;
+      this.shelf.push({ id, price: Math.max(1, PRICE[id] + sh.price), left: sh.stock, fine: !!sh.fine });
+    }
+  }
+  drawSeconds() { return DRAW_TIME + 1.5 * (this.mods.sand || 0) + this.got.sand; }
+  buy(i) {
+    const o = this.shelf[i];
+    if (this.phase !== 'shop' || !o || !o.left || o.price > this.coins) return false;
+    this.coins -= o.price; o.left--; const q = { id: o.id, fine: o.fine, price: o.price, from: o };
+    this.queue2.push(q); this.log.push(q); this.say('coin'); return true;
+  }
+  goodsPrice(id) { return GOODS[id].price + this.got[id]; }
+  canGoods(id) { return this.phase === 'shop' && this.got[id] < GOODS[id].max && this.coins >= this.goodsPrice(id) && (id !== 'heal' || this.allies.some((u) => u.hp < u.max)); }
+  buyGoods(id) {
+    if (!this.canGoods(id)) return false;
+    const h = { goods: id, price: this.goodsPrice(id) }; this.coins -= h.price; this.got[id]++; this.log.push(h); this.say('coin');
+    if (id === 'train') this.train[this.trainRole] = (this.train[this.trainRole] || 0) + 1;
+    if (id === 'heal') { h.hp = this.allies.map((u) => [u, u.hp]); this.allies.forEach((u) => { u.hp = u.max; }); }
+    return true;
+  }
+  undo() {
+    const h = this.log.pop(); if (this.phase !== 'shop' || !h) return;
+    this.coins += h.price; this.say('tap');
+    if (!h.goods) { this.queue2.pop(); h.from.left++; return; }
+    this.got[h.goods]--;
+    if (h.goods === 'train') this.train[this.trainRole]--;
+    if (h.goods === 'heal') h.hp.forEach(([u, v]) => { u.hp = v; });
+  }
+  reroll() {
+    const c = REROLL_COST + this.rerolls; if (this.phase !== 'shop' || this.coins < c) return false;
+    this.coins -= c; this.rerolls++; this.stock(); this.say('tap'); return true;
+  }
+  // ---- 描く番：買った順に1枚ずつ。時間切れで、残りのカードは消える
+  startDraw() {
+    if (this.phase !== 'shop') return;
+    this.at = 0; this.made = 0; this.sum = 0; this.prep = 0.9; this.time = this.total = this.drawSeconds();
+    if (this.queue2.length) this.phase = 'draw'; else this.fight();
+  }
+  get card() { return this.queue2[this.at]; }
+  endDraw() { if (this.phase === 'draw') { this.phase = 'result'; this.wait = 1.5; } }
   join(role, m, gold) {
     const u = this.make(CARDS[role], role, 0, this.rf(-80, -20), this.rf(TOP, BOTTOM), m * (CARDS[role].unlock || 1) * (gold ? GOLD_MULT : 1));
     for (const id in this.mods) for (let i = 0; i < this.mods[id]; i++) this.buff(u, id);
@@ -110,22 +168,21 @@ class Game {
     if (id === 'blade' && u.role === 'assassin') u.atk *= 1.4;
     if (id === 'pact') { if (u.role === 'dragon') { hp(1.5); u.atk *= 1.5; } else u.atk *= 0.9; }
   }
-  // 1枚描いた。描き切れていなければ魔力は減らない
-  cast(role, trace) {
-    if (this.phase !== 'draw' || this.energy < PRICE[role]) return null;
-    const { cover, q } = score(trace, role);
+  // 1枚描いた。描き切れていなければ、同じカードを描き直す
+  cast(trace) {
+    if (this.phase !== 'draw' || this.prep > 0 || !this.card) return null;
+    const { id: role, fine } = this.card, { cover, q } = score(trace, role);
     if (cover < MIN_COVER) { this.say('miss'); return { miss: true, q: cover }; }
-    this.energy -= PRICE[role];
     const perfect = q >= PERFECT_Q, gold = perfect && this.rnd() < GOLD_CHANCE;
-    const m = role === 'dragon' ? (0.25 + 1.15 * q) * (perfect ? 1.2 : 1) : 0.35 + 0.95 * q, made = [this.join(role, m, gold)];
+    const m = (role === 'dragon' ? (0.25 + 1.15 * q) * (perfect ? 1.2 : 1) : 0.35 + 0.95 * q) * (fine ? FINE_MULT : 1), made = [this.join(role, m, gold)];
     if (perfect && this.mods.bless && this.rnd() < 0.35) made.push(this.join(role, m, false));
-    this.arrange();
+    this.arrange(); this.at++; this.made += made.length; this.sum += q;
     for (const u of made) { u.x = u.hx; u.y = u.hy; u.lx = u.x; u.ly = u.y; u.born = 0.45; }
     this.say(gold ? 'gold' : perfect ? 'perfect' : q < FAIL_Q ? 'miss' : 'lap');
+    if (!this.card) this.endDraw();
     return { q, perfect, gold, n: made.length };
   }
   fight() {
-    if (this.phase !== 'draw') return;
     this.phase = 'battle'; this.battleT = 0; this.spawnT = 0; this.queue = this.buildWave(WAVES[this.wave - 1], this.wave);
     this.say(this.wave === MAX_WAVE ? 'boss' : 'battle');
   }
@@ -161,12 +218,16 @@ class Game {
     return q;
   }
   tick(dt) {
-    if (['draw', 'clear', 'reward'].includes(this.phase)) {
+    if (['shop', 'draw', 'result', 'clear', 'reward'].includes(this.phase)) {
       for (const u of this.allies) {
         const d = Math.hypot(u.hx - u.x, u.hy - u.y), s = Math.min(d, 260 * dt);
         if (d > 0) { u.x += (u.hx - u.x) / d * s; u.y += (u.hy - u.y) / d * s; }
       }
       this.wait -= dt;
+      if (this.phase === 'draw') {
+        if (this.prep > 0) this.prep -= dt;
+        else if ((this.time -= dt) <= 0) { this.time = 0; this.flush(); this.endDraw(); }  // 描いている途中の線も採点する
+      } else if (this.phase === 'result' && this.wait <= 0) { this.fight(); return; }
       if (this.phase === 'clear' && this.wait <= 0) {
         const pool = Object.keys(REWARDS).filter((id) => (this.mods[id] || 0) < REWARDS[id].max); this.offer = [];
         while (this.offer.length < 3) this.offer.push(pool.splice(Math.floor(this.rnd() * pool.length), 1)[0]);
@@ -219,7 +280,8 @@ class Game {
   }
   choose(u, foes) {
     const ally = u.side === 0;
-    let best = null, bd = Infinity, sight = ally ? SIGHT : (u.x < 60 ? Infinity : Math.max(150, u.range + 50));
+    if (!ally && u.x < 60) u.chase = true;  // 仲間とすれ違って左端まで来た敵は、最後まで追う（見失って戦闘が終わらなくなる）
+    let best = null, bd = Infinity, sight = ally ? SIGHT : (u.chase ? Infinity : Math.max(150, u.range + 50));
     if (u.dive) sight = 900;
     const raider = ally && u.role === 'assassin' && foes.some((f) => f.hp > 0 && f.range > 40 && f.x <= W - 10);
     if (raider) sight = 900;
@@ -238,6 +300,7 @@ class Game {
   attack(u, t, foes) {
     let dmg = u.atk;
     u.swing = SWING;
+    if (u.side === 0) dmg *= 1 + TRAIN_STEP * (this.train[u.role] || 0);
     if (this.aura && u.side === 0 && (u.role === 'archer' || u.role === 'mage')) dmg *= 1.4;
     if (u.side === 1 && this.battleT > RAGE_AFTER) dmg *= 2 ** ((this.battleT - RAGE_AFTER) / RAGE_STEP);
     if (u.range > 40) this.fx.push({ type: 'shot', by: u.role, x: u.x, y: u.y, x2: t.x, y2: t.y, ttl: 0.2, max: 0.2, color: u.color });
@@ -265,7 +328,7 @@ class Game {
   }
 }
 
-if (typeof document === 'undefined') module.exports = { Game, GUIDE, HAND, PRICE, WAVES };
+if (typeof document === 'undefined') module.exports = { Game, GUIDE, HAND, WAVES };
 else {
   const cv = document.getElementById('c'), g = cv.getContext('2d');
   // 音：縦型（scripts/Sfx.gd）と同じ、その場で合成する電子音。[始めHz, 終わりHz, 秒, 波, 大きさ]
@@ -273,7 +336,7 @@ else {
     lap: [[620, 760, 0.1, S, 0.5]], perfect: [[1047, 1047, 0.06, S, 0.45], [1319, 1319, 0.06, S, 0.45], [1568, 1568, 0.12, S, 0.45]],
     gold: [[1047, 1047, 0.05, Q, 0.3], [1319, 1319, 0.05, Q, 0.3], [1568, 1568, 0.05, Q, 0.3], [2093, 2093, 0.22, S, 0.45]], miss: [[240, 150, 0.16, Q, 0.3]],
     battle: [[110, 80, 0.3, 'sawtooth', 0.35]], boss: [[70, 55, 0.7, 'sawtooth', 0.5]], hit: [[180, 90, 0.03, Q, 0.1]], enemy_die: [[700, 250, 0.07, Q, 0.16]], ally_die: [[330, 140, 0.22, S, 0.35]],
-    clear: [[523, 523, 0.09, Q, 0.3], [659, 659, 0.09, Q, 0.3], [784, 784, 0.09, Q, 0.3], [1047, 1047, 0.25, S, 0.4]], reward: [[784, 1047, 0.15, S, 0.4]], tap: [[1200, 1200, 0.03, Q, 0.2]],
+    clear: [[523, 523, 0.09, Q, 0.3], [659, 659, 0.09, Q, 0.3], [784, 784, 0.09, Q, 0.3], [1047, 1047, 0.25, S, 0.4]], reward: [[784, 1047, 0.15, S, 0.4]], tap: [[1200, 1200, 0.03, Q, 0.2]], coin: [[1320, 1320, 0.05, Q, 0.2], [1760, 1760, 0.12, Q, 0.2]],
     win: [[523, 523, 0.14, Q, 0.3], [659, 659, 0.14, Q, 0.3], [784, 784, 0.14, Q, 0.3], [1047, 1047, 0.5, S, 0.45]], lose: [[392, 392, 0.22, S, 0.4], [330, 330, 0.22, S, 0.4], [262, 200, 0.5, S, 0.4]],
   };
   const GAP = { hit: 0.07, enemy_die: 0.05, ally_die: 0.12 }, heard = {};
@@ -289,17 +352,22 @@ else {
       v.gain.setValueAtTime(vol * 0.3, t); v.gain.linearRampToValueAtTime(0, t + len); o.connect(v).connect(audio.destination); o.start(t); o.stop(t + len); t += len;
     }
   };
-  const game = new Game(Math.random, say); window.__game = game;  // __game は確認用
-  let card = 'guardian', trace = null, pen = null, pop = null, view = { s: 1, ox: 0, oy: 0, rot: false };
-  const PAD = { x: 575, y: 246, r: 104 };  // 描く場所（お手本の中心と大きさ）
+  const game = new Game(Math.random, say); window.__game = game; window.__shape = (id) => GUIDE[id];  // 確認用
+  let trace = null, laps = [], lapAt = 0, pen = null, pop = null, view = { s: 1, ox: 0, oy: 0, rot: false };
+  const PAD = { x: 575, y: 230, r: 110 };  // 描く場所（お手本の中心と大きさ）
   const ended = () => ['title', 'win', 'lose'].includes(game.phase);
   const buttons = () => {
     const sound = { x: 772, y: 9, w: 62, h: 44, t: mute ? '音なし' : '音あり', size: 14, f: () => { mute = !mute; } };
-    if (ended()) return [{ x: 302, y: 236, w: 240, h: 64, t: game.phase === 'title' ? '始める' : 'もう一回', size: 22, main: true, f: () => { game.start(); card = 'guardian'; pop = null; } }, sound];
+    if (ended()) return [{ x: 302, y: 236, w: 240, h: 64, t: game.phase === 'title' ? '始める' : 'もう一回', size: 22, main: true, f: () => { game.start(); pop = null; } }, sound];
     if (game.phase === 'reward') return game.offer.map((id, i) => ({ x: 117 + i * 210, y: 122, w: 190, h: 200, reward: REWARDS[id], f: () => game.pick(i) }));
-    if (game.phase !== 'draw') return [sound];
-    return [sound, ...HAND.map((id, i) => ({ x: 310 + i * 88, y: 70, w: 82, h: 58, card: id, f: () => { card = id; pop = null; say('tap'); } })),
-      { x: 714, y: 304, w: 118, h: 70, t: '戦う！', size: 24, main: true, f: () => { trace = null; game.fight(); } }];
+    if (game.phase !== 'shop') return [sound];
+    const c = REROLL_COST + game.rerolls, small = (i, t, sub, on, f) => ({ x: 310 + i * 106, y: 172, w: 100, h: 52, t, sub, off: !on, f });
+    return [sound, ...game.shelf.map((o, i) => ({ x: 310 + i * 106, y: 70, w: 100, h: 94, shelf: o, off: !o.left || o.price > game.coins, f: () => game.buy(i) })),
+      small(0, '時の砂', game.got.sand < 2 ? `+1秒  ${game.goodsPrice('sand')}` : '買った', game.canGoods('sand'), () => game.buyGoods('sand')),
+      small(1, `${CARDS[game.trainRole].letter}を鍛える`, game.got.train ? '買った' : `攻撃+20%  ${game.goodsPrice('train')}`, game.canGoods('train'), () => game.buyGoods('train')),
+      small(2, '癒やし', game.got.heal ? '買った' : `全回復  ${game.goodsPrice('heal')}`, game.canGoods('heal'), () => game.buyGoods('heal')),
+      small(3, '入れ替え', `品を変える  ${c}`, game.coins >= c, () => game.reroll()), small(4, '1つ戻す', '', game.log.length > 0, () => game.undo()),
+      { x: 714, y: 304, w: 118, h: 70, t: game.queue2.length ? '描く！' : '戦う！', size: 24, main: true, f: () => { trace = null; pop = null; game.startDraw(); lapAt = game.total; } }];
   };
   const fit = () => {
     const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
@@ -317,26 +385,26 @@ else {
     if (pen !== null) return;  // 2本目の指は無視する
     const [x, y] = at(e), b = buttons().find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
     if (b) { b.f(); return; }
-    if (game.phase !== 'draw' || x < 420 || y < 132) return;
-    if (game.energy < PRICE[card]) { pop = { t: '魔力が足りない', c: '#ff998c', ttl: 1.4 }; say('miss'); return; }
+    if (game.phase !== 'draw' || game.prep > 0 || x < 300 || y < 62) return;
     pen = e.pointerId; trace = [[x, y]]; cv.setPointerCapture?.(e.pointerId);
   });
   cv.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pen || !trace) return;
     for (const k of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = at(k), l = trace[trace.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 2) trace.push(p); }
   });
-  const lift = (e) => {
-    if (e.pointerId !== pen) return;
-    const t = trace; pen = null; trace = null;
-    if (e.type === 'pointercancel' || !t || t.length < 5) return;
-    const k = game.cast(card, t.map(([x, y]) => [(x - PAD.x) / PAD.r, (y - PAD.y) / PAD.r]));
+  const finish = () => {
+    const t = trace; trace = null;
+    if (!t || t.length < 5) return;
+    const k = game.cast(t.map(([x, y]) => [(x - PAD.x) / PAD.r, (y - PAD.y) / PAD.r]));
     if (!k) return;
     const pc = Math.round(k.q * 100) + '%';
     pop = k.miss ? { t: `描き切れていない（${pc}）`, c: '#c9c9d6' } : k.gold ? { t: `金色の召喚！ ${pc}`, c: '#ffd24d' } : k.perfect ? { t: `完璧！ ${pc}`, c: '#ffe66b' } : { t: `${k.q < FAIL_Q ? '弱い召喚' : '召喚！'} ${pc}`, c: '#dcecff' };
     if (k.n > 1) pop.t += ' ×2体';
-    pop.ttl = 1.6;
-    if (game.energy < PRICE[card]) card = HAND.find((id) => PRICE[id] <= game.energy) || card;
+    pop.ttl = 1.2;
+    if (!k.miss) { laps = [...laps, lapAt - game.time].slice(-12); lapAt = game.time; }
   };
+  game.flush = finish;
+  const lift = (e) => { if (e.pointerId !== pen) return; pen = null; if (e.type === 'pointercancel') trace = null; else finish(); };
   cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
   const text = (s, x, y, size, col = '#fff', al = 'left') => { g.font = `${size}px "Hiragino Sans","Noto Sans JP",sans-serif`; g.textAlign = al; g.fillStyle = col; g.fillText(s, x, y); };
   const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(r, 0), 0, 7); g.fillStyle = c; g.fill(); };
@@ -440,46 +508,61 @@ else {
     if (!over) {
       text(`ウェーブ ${game.wave}/${MAX_WAVE}`, 16, 39, 20); text(`仲間 ${game.allies.length}体`, 170, 39, 20, '#80ffa6');
       if (game.phase === 'battle') text(`敵 ${game.enemies.length + game.queue.length}体`, 300, 39, 20, '#ff998c');
+      if (game.phase === 'shop') shopTurn();
       if (game.phase === 'draw') drawTurn(dt, now);
+      if (game.phase === 'result') { const n = game.queue2.length - game.at; text(game.made ? `${game.made}体 召喚！ 正確さ ${Math.round(game.sum / game.at * 100)}%` : '召喚できなかった…', 572, 190, 28, '#fff', 'center'); text(n ? `${n}枚 描けなかった…` : `全部描けた！（${game.time.toFixed(1)}秒あまり）`, 572, 230, 20, n ? '#ff998c' : '#80ffa6', 'center'); }
       if (game.phase === 'clear') text(`ウェーブ ${game.wave} 突破！`, W / 2, 200, 32, '#fff', 'center');
     }
     if (dim) { g.fillStyle = '#080a16b8'; g.fillRect(0, 0, W, H); }
     if (game.phase === 'reward') { text('報酬を1つ選ぶ', W / 2, 88, 26, '#fff', 'center'); text(`つぎの敵：${WAVE_NAMES[WAVES[game.wave]]}（${HINT[WAVES[game.wave]][1]}）`, W / 2, 354, 17, '#ffd9a8', 'center'); }
     if (over) {
       text({ title: 'なぞって召喚', win: '8ウェーブ突破！', lose: `全滅… ウェーブ ${game.wave} まで` }[game.phase], W / 2, 130, 38, '#fff', 'center');
-      text(game.phase === 'title' ? '図形をなぞって仲間を呼び、隊列で押し返す。全滅したら終わり' : game.phase === 'win' ? `仲間 ${game.allies.length}体が生き残った` : 'つぎの敵に合わせて、呼ぶ仲間を変えてみよう', W / 2, 182, 17, '#d9d9e6', 'center');
+      text(game.phase === 'title' ? 'カードを買い、時間内になぞって仲間を呼ぶ。全滅したら終わり' : game.phase === 'win' ? `仲間 ${game.allies.length}体が生き残った` : 'つぎの敵に合わせて、呼ぶ仲間を変えてみよう', W / 2, 182, 17, '#d9d9e6', 'center');
     }
     for (const b of buttons()) {
-      const on = b.card === card, poor = b.card && game.energy < PRICE[b.card];
-      g.globalAlpha = poor ? 0.4 : 1; g.fillStyle = b.main ? '#d9472b' : b.reward ? '#2f3a6b' : on ? '#4a5aa8' : '#2b3157'; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 8); g.fill();
-      if (on) { g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke(); }
+      g.globalAlpha = b.off ? 0.4 : 1; g.fillStyle = b.main ? '#d9472b' : b.reward ? '#2f3a6b' : b.shelf?.fine ? '#5a4a1e' : '#2b3157'; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 8); g.fill();
       const cx = b.x + b.w / 2;
-      if (b.card) {
-        const c = CARDS[b.card]; line(SHAPE[b.card].map(([x, y]) => [b.x + 20 + x * 13, b.y + 23 + y * 13]), 2.2, c.color);
-        text(c.letter, b.x + 50, b.y + 31, 22, '#fff', 'center'); text(PRICE[b.card], b.x + b.w - 7, b.y + 18, 14, '#8fe3ff', 'right'); text(NAME[b.card], cx, b.y + 51, 13, '#dfe3f5', 'center');
+      if (b.shelf) {
+        const o = b.shelf, c = CARDS[o.id]; line(SHAPE[o.id].map(([x, y]) => [b.x + 27 + x * 16, b.y + 30 + y * 16]), 2.4, c.color);
+        text(c.letter, b.x + 66, b.y + 40, 28, '#fff', 'center'); text((o.fine ? '上物 ' : '') + NAME[o.id], cx, b.y + 65, 13, '#dfe3f5', 'center');
+        text(o.left ? `${o.price}コイン` : '売り切れ', b.x + 8, b.y + 85, 14, '#ffd24d'); if (o.left) text(`残${o.left}`, b.x + b.w - 8, b.y + 85, 13, '#a9b0cc', 'right');
+      } else if (b.sub !== undefined) { text(b.t, cx, b.y + (b.sub ? 23 : 32), 15, '#fff', 'center'); text(b.sub, cx, b.y + 42, 13, '#ffd24d', 'center');
       } else if (b.reward) { text(b.reward.n, cx, b.y + 44, 22, '#ffe28a', 'center'); b.reward.d.forEach((l, i) => text(l, cx, b.y + 92 + i * 28, 17, '#fff', 'center')); }
       else text(b.t, cx, b.y + b.h / 2 + b.size * 0.36, b.size, '#fff', 'center');
       g.globalAlpha = 1;
     }
     g.restore();
   };
+  // お店の画面：左に隊列、右に棚
+  const panel = () => { g.fillStyle = '#12152be6'; g.fillRect(300, 62, W - 300, H - 62); };
+  const shopTurn = () => {
+    panel();
+    const kind = WAVES[game.wave - 1], sh = SHOPS[game.shop], q = game.queue2, sec = game.drawSeconds();
+    text(`コイン ${game.coins}`, 312, 39, 22, '#ffd24d'); text(`収入 ${game.income}${game.interest ? ` 利子 ${game.interest}` : ''}`, 418, 39, 13, '#a9b0cc');
+    text(sh.n, 530, 32, 16, sh.d ? '#ffe28a' : '#fff'); text(sh.d, 530, 50, 13, '#dfe3f5');
+    text(`つぎの敵：${WAVE_NAMES[kind]}`, 314, 252, 17, '#ffb3a8'); text(`${HINT[kind][0]}（${HINT[kind][1]}）`, 448, 252, 13, '#dfe3f5');
+    text('描く順', 314, 288, 14, '#a9b0cc'); if (!q.length) text('カードを買うと、ここに並ぶ', 366, 288, 14, '#a9b0cc');
+    q.forEach((o, i) => { const x = 378 + (i % 12) * 27, y = 283 + Math.floor(i / 12) * 27; disc(x, y, 12, CARDS[o.id].color); text(CARDS[o.id].letter, x, y + 5, 14, '#000d', 'center'); });
+    const pace = laps.length >= 3 ? laps.reduce((a, b) => a + b, 0) / laps.length : 0;
+    text(`描く時間 ${sec.toFixed(1)}秒`, 314, 352, 17, '#8fe3ff'); text(pace ? `あなたのペースなら 約${Math.floor((sec - 0.3) / pace)}枚` : '描けなかったカードは消える', 314, 374, 14, '#dfe3f5');
+  };
   // 描く番の画面：左に隊列、右に描く場所
   const drawTurn = (dt, now) => {
-    g.fillStyle = '#12152bd9'; g.fillRect(300, 62, W - 300, H - 62);
-    const kind = WAVES[game.wave - 1], col = CARDS[card].color, px = ([x, y]) => [PAD.x + x * PAD.r, PAD.y + y * PAD.r];
-    text(`つぎの敵：${WAVE_NAMES[kind]}`, 314, 160, 17, '#ffb3a8'); text(HINT[kind][0], 314, 184, 13, '#dfe3f5'); text(HINT[kind][1], 314, 204, 13, '#ffd9a8');
-    text('魔力', 714, 160, 15, '#8fe3ff'); text(game.energy, 752, 166, 30, '#8fe3ff');
-    for (let i = 0; i < Math.min(game.energy, 24); i++) { g.fillStyle = i < PRICE[card] ? '#fff' : '#3fb6e8'; g.fillRect(714 + (i % 8) * 14, 178 + Math.floor(i / 8) * 14, 10, 10); }
-    text('余りは次の番へ', 714, 290, 13, '#a9b0cc');
-    const ready = game.energy >= PRICE[card], path = SHAPE[card].map(px);
-    g.globalAlpha = ready ? 0.22 : 0.08; line(path, 30, col); g.globalAlpha = ready ? 1 : 0.3; line(path, 3, col); g.globalAlpha = 1;
-    if (ready && !trace) { // 描き始めの点と、なぞる向きの見本
-      const q = GUIDE[card], i = Math.floor(now / 1000 * 32) % (q.length + 14), [sx, sy] = path[0], [x, y] = px(q[Math.min(i, q.length - 1)]);
+    panel();
+    const role = game.card.id, col = CARDS[role].color, px = ([x, y]) => [PAD.x + x * PAD.r, PAD.y + y * PAD.r], hurry = game.time < 2;
+    g.fillStyle = '#ffffff22'; g.fillRect(312, 70, 520, 10); g.fillStyle = hurry ? '#ff5a3d' : '#ffc94d'; g.fillRect(312, 70, 520 * clamp(game.time / game.total, 0, 1), 10);
+    text(game.time.toFixed(1), 774, 140, hurry ? 48 : 40, hurry ? '#ff7a5c' : '#fff', 'center'); text('秒', 774, 164, 14, '#a9b0cc', 'center');
+    text(NAME[role] + (game.card.fine ? '（上物）' : ''), 314, 118, 20, col); text(`あと ${game.queue2.length - game.at}枚`, 314, 144, 15, '#dfe3f5');
+    game.queue2.slice(game.at + 1, game.at + 7).forEach((o, i) => { const x = 328 + (i % 3) * 32, y = 180 + Math.floor(i / 3) * 32; disc(x, y, 13, CARDS[o.id].color); text(CARDS[o.id].letter, x, y + 5, 15, '#000d', 'center'); });
+    const path = SHAPE[role].map(px);
+    g.globalAlpha = 0.22; line(path, 30, col); g.globalAlpha = 1; line(path, 3, col);
+    if (!trace) { // 描き始めの点と、なぞる向きの見本
+      const q = GUIDE[role], i = Math.floor(now / 1000 * 40) % (q.length + 10), [sx, sy] = path[0], [x, y] = px(q[Math.min(i, q.length - 1)]);
       disc(sx, sy, 8, '#fff'); if (!calm && i < q.length) disc(x, y, 6, '#fff9');
     }
     if (trace && trace.length > 1) line(trace, 7, '#8ffbff');
-    if (!ready) text('「戦う！」を押そう', PAD.x, PAD.y + 6, 18, '#fff', 'center');
-    if (pop) { pop.ttl -= dt; if (pop.ttl <= 0) pop = null; else { g.globalAlpha = Math.min(1, pop.ttl * 2); g.fillStyle = '#000a'; g.beginPath(); g.roundRect(PAD.x - 110, 348, 220, 32, 8); g.fill(); text(pop.t, PAD.x, 370, 18, pop.c, 'center'); g.globalAlpha = 1; } }
+    if (game.prep > 0) { g.fillStyle = '#12152bb0'; g.fillRect(442, 180, 266, 90); text('よーい…', PAD.x, PAD.y + 12, 40, '#fff', 'center'); }
+    if (pop) { pop.ttl -= dt; if (pop.ttl <= 0) pop = null; else { g.globalAlpha = Math.min(1, pop.ttl * 2); g.fillStyle = '#000a'; g.beginPath(); g.roundRect(PAD.x - 110, 350, 220, 32, 8); g.fill(); text(pop.t, PAD.x, 372, 18, pop.c, 'center'); g.globalAlpha = 1; } }
   };
   let last = 0;
   const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; game.tick(dt); draw(dt, now); requestAnimationFrame(loop); };

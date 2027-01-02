@@ -11,23 +11,48 @@ function human(guide, role, sk, r) {
   const e = ERR[role] || 1, R = 115, [off, sc, wave, jit] = SKILL[sk], a = r() * 6.283, o = r() * off * e / R, s = 1 + (r() * 2 - 1) * sc * e, amp = r() * wave * e / R, f = 2 + r() * 3, ph = r() * 6.283;
   return guide.map(([x, y], i) => { const t = 6.283 * f * i / guide.length + ph, j = () => (r() * 2 - 1) * jit / R; return [x * s + Math.cos(a) * o + Math.sin(t) * amp + j(), y * s + Math.sin(a) * o + Math.cos(t * 1.3) * amp + j()]; });
 }
+// 買い物：縦型のボット（tools/sim.gd）の「余りで品物」と同じ。自分のペースで描き切れる枚数まで買い、余りで 癒やし→鍛える→時の砂
+const PACE = { 上手い: 0.8, 普通: 1.0, 下手: 1.4 }, TIME = { dragon: 1.4, assassin: 1.2 };
+function shopBot(X, g, strat, skill, s, r) {
+  const p = PACE[skill], [k, who] = strat.split('_'), want = k === 'counter' ? COUNTER[X.WAVES[g.wave - 1]] || [] : who ? [who] : [];
+  const hurt = () => { let l = 0, m = 0; g.allies.forEach((u) => { l += u.max - u.hp; m += u.max; }); return l / m; };
+  const cards = () => {
+    let left = g.drawSeconds() - 0.4 + [0, 2, -2][s % 3] * p - g.queue2.reduce((a, q) => a + p * (TIME[q.id] || 1), 0), tries = 0;
+    if (want.length && !g.shelf.some((o) => want.includes(o.id)) && g.coins >= 8 + g.rerolls) g.reroll();
+    for (;;) {
+      let can = g.shelf.filter((o) => o.left && o.price <= g.coins);
+      if (k === 'only') { can = can.filter((o) => o.id === who); if (!can.length) { if (g.coins >= 4 + g.rerolls && left >= p && tries++ < 20) { g.reroll(); continue; } return; } }
+      if (!can.length) return;
+      const o = can.find((c) => want.includes(c.id)) || can[Math.floor(r() * can.length)], d = p * (TIME[o.id] || 1);
+      if (d > left) return;
+      left -= d; g.buy(g.shelf.indexOf(o));
+    }
+  };
+  if (hurt() >= 0.4) g.buyGoods('heal');
+  cards(); if (hurt() >= 0.25) g.buyGoods('heal');
+  g.buyGoods('train'); if (g.coins >= 4 && g.buyGoods('sand')) cards();
+}
 function play({ strat, skill, crowd }, n) {
-  const X = load(), out = { win: 0, n, waves: [], sec: 0, rev: 0, bad: [], army: 0, acc: 0, casts: 0 };
+  const X = load(), out = { win: 0, n, waves: [], sec: 0, rev: 0, bad: [], army: 0, acc: 0, casts: 0, wasted: 0 };
   for (let s = 1; s <= n; s++) {
     const r = rng(s * 7919), g = new X.Game(r); g.start(crowd); const last = new Map(); let t = 0;
     while (!['win', 'lose'].includes(g.phase) && t++ < 60000) {
       if (g.phase === 'reward') g.pick(Math.floor(r() * 3));
-      if (g.phase === 'draw') {
-        for (let guard = 0; g.energy >= 2 && guard < 60; guard++) {
-          const can = X.HAND.filter((c) => X.PRICE[c] <= g.energy); let c = can[Math.floor(r() * can.length)];
-          const [k, who] = strat.split('_'), best = COUNTER[X.WAVES[g.wave - 1]];
-          if (k === 'only') c = who; else if (k === 'lean' && r() < 0.6) c = who; else if (k === 'counter' && best && r() < 0.6) c = best[Math.floor(r() * best.length)];
-          if (X.PRICE[c] > g.energy) break;
-          const q = g.cast(c, human(X.GUIDE[c], c, skill, r)); if (!q.miss) { out.acc += q.q; out.casts++; }
+      if (g.phase === 'shop') {
+        shopBot(X, g, strat, skill, s, r);
+        g.startDraw(); let tm = 0.4;
+        if (g.phase === 'draw') {
+          g.prep = 0;
+          while (g.phase === 'draw') {
+            const id = g.card.id, d = PACE[skill] * (TIME[id] || 1) * (0.8 + r() * 0.4);
+            if (tm + d > g.total) { out.wasted += g.queue2.length - g.at; g.time = 0; g.endDraw(); break; }
+            tm += d; const q = g.cast(human(X.GUIDE[id], id, skill, r)); if (q && !q.miss) { out.acc += q.q; out.casts++; }
+          }
         }
         for (let i = 0; i < 45; i++) g.tick(1 / 30);
         if (g.wave === 8) out.army += g.allies.length;
-        g.fight(); last.clear();
+        if (g.phase !== 'battle') g.fight();
+        last.clear();
       }
       const fight = g.phase === 'battle', cur = g.allies.map((u) => [u, u.x, u.y]); g.tick(1 / 30);
       if (!fight) continue;
@@ -55,7 +80,7 @@ else (async () => {
   let ok = true;
   rows.forEach((w, i) => {
     const o = res[i], rev = o.rev / o.sec * 10, lost = {}; o.waves.forEach((v) => { lost[v] = (lost[v] || 0) + 1; });
-    console.log(`${(w.crowd ? '36体から' : w.strat).padEnd(15)} ${w.skill} 勝率 ${Math.round(100 * o.win / o.n)}%（${o.n}回） 正確さ${Math.round(100 * o.acc / o.casts)}% 届いたウェーブ ${JSON.stringify(lost)} 逆戻り${rev.toFixed(2)}`);
+    console.log(`${(w.crowd ? '36体から' : w.strat).padEnd(15)} ${w.skill} 勝率 ${Math.round(100 * o.win / o.n)}%（${o.n}回） 正確さ${Math.round(100 * o.acc / o.casts)}% 1回${(o.casts / o.waves.reduce((a, b) => a + b, 0)).toFixed(1)}枚 届いたウェーブ ${JSON.stringify(lost)} 逆戻り${rev.toFixed(2)}`);
     if (o.bad.length) { ok = false; console.log('  だめ：', o.bad.slice(0, 3)); }
     if (w.crowd && rev > 1) { ok = false; console.log('  だめ：前衛が行ったり来たりしている'); }
   });

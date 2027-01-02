@@ -283,7 +283,9 @@ func _choose(u: Dictionary, foes: Array) -> Dictionary:
 	var ally: bool = u["side"] == 0
 	var best: Dictionary = {}
 	var best_d := INF
-	var sight: float = SIGHT if ally else (INF if pos.x < 60.0 else maxf(150.0, float(u["range"]) + 50.0))
+	if not ally and pos.x < 60.0:
+		u["chase"] = true  # すれ違って左端まで来た敵は、最後まで追う
+	var sight: float = SIGHT if ally else (INF if u.get("chase", false) else maxf(150.0, float(u["range"]) + 50.0))
 	if u["dive"] or (ally and u["role"] == "assassin"):
 		sight = 900.0
 	for f in foes:
